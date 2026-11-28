@@ -17,6 +17,8 @@ Backup, restore and deletion run in the browser. They do not transmit the file o
 3. At the new HTTPS domain, open Settings and choose the file. Review the preview and confirm the merge. Review any preference or active-trip conflict explicitly. Compare locations, favorites, log counts, trip counters and settings with the old app. Save a fresh backup from the new domain.
 4. Keep the old app available through the migration and document rollback. If the new site fails, reopen the old permanent URL. Browser storage and service workers are origin-scoped, so ordinary redirects cannot transfer data. Keep both backups if users record new trips on both origins.
 
+See the [3.2.2 beta infrastructure runbook](BETA-INFRASTRUCTURE.md) for the approved providers, request audit and activation checklist.
+
 ## Secure staging implementation plan
 
 - Create a separate Cloudflare staging hostname and environment only after approval. Restrict access to invited testers. Require HTTPS, prevent search indexing and keep staging and production secrets, domains, storage, workers and deployment approvals separate. Use synthetic data for integration tests.

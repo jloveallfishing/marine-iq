@@ -1,0 +1,22 @@
+project_id = "marinecast-local"
+
+[auth]
+site_url = "http://127.0.0.1:8788"
+additional_redirect_urls = ["http://127.0.0.1:8788/beta-auth.html"]
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[inbucket]
+enabled = true
+port = 54324
+
+# The handler validates the JWT through Supabase Auth and checks AAL and role in SQL.
+[functions.beta-admin]
+verify_jwt = false

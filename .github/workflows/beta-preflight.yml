@@ -1,0 +1,33 @@
+name: Beta infrastructure preflight
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test infrastructure/*.test.mjs
+      - name: Test PostgreSQL policies with simulated Auth and Storage
+        run: |
+          docker run -d --name marinecast-policy-tests -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec marinecast-policy-tests pg_isready -h localhost -U postgres; then break; fi
+            sleep 1
+          done
+          cat supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/policies.sql |
+            docker exec -i marinecast-policy-tests psql -U postgres -v ON_ERROR_STOP=1
+      - name: Stage public beta assets
+        run: python scripts/build_public.py beta dist/beta
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marinecast-beta-public
+          path: dist/beta/

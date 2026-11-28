@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.2
+
+- Name map pins locally, stop automatic Photon reverse geocoding and limit NWS location precision while preserving exact saved positions.
+- Prepare private-beta database and photo policies, owner operations, an invitation handler disabled by default, and a public build allowlist.
+- Document infrastructure activation, migration and rollback. Existing local data and service-worker update behavior remain available.
+
 ## 3.2.1
 
 - Verify personal-data writes and retain unsaved changes in the active tab with retry and recovery export.
