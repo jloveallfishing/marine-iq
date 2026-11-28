@@ -44,11 +44,11 @@ class Handler(SimpleHTTPRequestHandler):
         stale_worker = getattr(self.server, "stale_worker", False)
         stale_marker = getattr(self.server, "stale_marker", False) and route == "/release.json"
         if stale_marker or (stale_worker and self.path == "/sw.js") or (legacy and route in legacy_assets) or (stale_navigation and route == "/") or (
-            mixed and self.path == "/fishing-rules.json?v=3200"
+            mixed and self.path == "/fishing-rules.json?v=3210"
         ):
             file = ROOT / legacy_assets[route]
-            content = (file.read_bytes().replace(b"3.2.0", b"3.1.6")
-                       .replace(b"marine-iq-v3200", b"marine-iq-v3160").replace(b"v=3200", b"v=3160"))
+            content = (file.read_bytes().replace(b"3.2.1", b"3.2.0")
+                       .replace(b"marine-iq-v3210", b"marine-iq-v3200").replace(b"v=3210", b"v=3200"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -490,7 +490,7 @@ class MarineCastTests(unittest.TestCase):
         page.route("https://**/*", self.mock_provider)
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
-        self.assertIn("Version 3.1.6", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Version 3.2.0", page.locator("#page-home > p").first.text_content())
         page.evaluate("""() => {
             window.openPageFixture = true;
             window.upgradeActivated = false;
@@ -505,8 +505,8 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3200', {cacheName: 'marine-iq-v3200'});
-                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.2.0')) {
+                const response = await caches.match('./index.html?v=3210', {cacheName: 'marine-iq-v3210'});
+                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.2.1')) {
                     return true;
                 }
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -514,15 +514,15 @@ class MarineCastTests(unittest.TestCase):
             return false;
         }"""))
         expect(page.locator("#updateNotice")).to_be_visible()
-        expect(page.locator("#updateNotice")).to_contain_text("3.2.0 is ready")
+        expect(page.locator("#updateNotice")).to_contain_text("3.2.1 is ready")
         self.assertTrue(page.evaluate("window.openPageFixture"))
-        self.assertIn("Version 3.1.6", page.locator("#page-home > p").first.text_content())
-        self.assertTrue(page.goto(self.url + "offline-check").ok)
         self.assertIn("Version 3.2.0", page.locator("#page-home > p").first.text_content())
+        self.assertTrue(page.goto(self.url + "offline-check").ok)
+        self.assertIn("Version 3.2.1", page.locator("#page-home > p").first.text_content())
         expect(page.locator("body")).to_have_class("light")
         self.server.stale_navigation = True
         page.goto(self.url)
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.1")
 
     def test_manual_update_applies_active_shell_at_permanent_url(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -540,9 +540,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_navigation = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateStatus")).to_contain_text("3.2.0 is ready", timeout=16000)
+        expect(page.locator("#updateStatus")).to_contain_text("3.2.1 is ready", timeout=16000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.1")
         expect(page).to_have_url(self.url + "#settings")
         for key, value in saved.items():
             stored = page.evaluate("key => localStorage.getItem(key)", key)
@@ -681,7 +681,7 @@ class MarineCastTests(unittest.TestCase):
         expect(status).to_contain_text("The update could not be installed", timeout=16000)
         expect(page.locator("#updateNotice")).to_be_hidden()
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.6")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
         self.server.mixed_rules_release = False
         page.get_by_role("button", name="Check for Updates").click()
         expect(page.locator("#updateNotice")).to_be_visible(timeout=16000)
@@ -696,15 +696,15 @@ class MarineCastTests(unittest.TestCase):
         page.route("https://**/*", self.mock_provider)
         page.goto(self.url + "#settings")
         page.wait_for_function("navigator.serviceWorker.controller !== null")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.6")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
         self.server.legacy_shell = False
         self.server.stale_worker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.2.0 is ready", timeout=18000)
-        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.2.0')"))
+        expect(page.locator("#updateNotice")).to_contain_text("3.2.1 is ready", timeout=18000)
+        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.2.1')"))
         page.locator("#applyNoticeUpdate").click()
         expect(page).to_have_url(self.url + "#settings")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.1")
 
     def test_qualified_old_worker_updates_even_when_release_marker_is_stale(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -718,15 +718,15 @@ class MarineCastTests(unittest.TestCase):
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         page.evaluate("""async () => {
             localStorage.setItem('marinecastAppearance','light');
-            await navigator.serviceWorker.register('./sw.js?release=3.1.6', {updateViaCache:'none'});
+            await navigator.serviceWorker.register('./sw.js?release=3.2.0', {updateViaCache:'none'});
         }""")
-        page.wait_for_function("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.1.6')")
+        page.wait_for_function("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.2.0')")
         self.server.legacy_shell = False
         self.server.stale_marker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.2.0 is ready", timeout=18000)
+        expect(page.locator("#updateNotice")).to_contain_text("3.2.1 is ready", timeout=18000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.2.1")
         expect(page).to_have_url(self.url + "#settings")
         self.assertEqual(page.evaluate("localStorage.getItem('marinecastAppearance')"), "light")
 
@@ -751,7 +751,7 @@ class MarineCastTests(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 725})
         page.goto(self.url + "#feedback")
-        expect(page.locator(".beta-label")).to_have_text("Beta · 3.2.0")
+        expect(page.locator(".beta-label")).to_have_text("Beta · 3.2.1")
         action = page.get_by_role("link", name="Change location/date", exact=True)
         box = action.bounding_box()
         self.assertLessEqual(box["x"] + box["width"], 320)
@@ -760,7 +760,7 @@ class MarineCastTests(unittest.TestCase):
             page.get_by_role("button", name="Download report").click()
         path = download.value.path()
         self.assertEqual(json.loads(path.read_text()), {
-            "version": "3.2.0", "type": "Bug", "description": "The map was blank."
+            "version": "3.2.1", "type": "Bug", "description": "The map was blank."
         })
         self.assertFalse(self.requests)
         for route, heading in [
@@ -1392,6 +1392,7 @@ class MarineCastTests(unittest.TestCase):
         expect(restored.locator("#restore-summary")).to_contain_text("0 fishing log entries to add · 2 already present")
         expect(restored.locator("#restore-summary")).to_contain_text("0 saved locations to add · 1 already present")
         expect(restored.locator("#restore-summary")).to_contain_text("Trip already present")
+        expect(restored.locator("#restore-trip-option")).to_be_hidden()
         restored.get_by_role("button",name="Cancel restore").click()
         restored.goto(f"http://127.0.0.1:{second.server_port}/#catch")
         expect(restored.get_by_label("Blue rockfish retained count")).to_have_text("3")
@@ -1437,6 +1438,125 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#backup-status")).to_contain_text("Personal data removed")
         self.assertTrue(page.evaluate("""['marinecastFishingLog','marinecastCustomSpots','marineIQfavorites',
             'marinecastCatchTrip','marinecastFavoriteSpecies'].every(key=>localStorage.getItem(key)===null)"""))
+
+    def test_storage_quota_keeps_unsaved_log_in_recovery_backup(self):
+        page = self.page
+        page.goto(self.url+"#log")
+        # Find the real per-origin quota from inside the browser, leaving less than one log entry free.
+        with_quota = page.evaluate("""() => {
+            const storage=localStorage;
+            let low=0, high=16*1024*1024;
+            while(high-low>1){
+                const middle=Math.floor((low+high)/2);
+                try {storage.setItem('test-quota-fill','x'.repeat(middle));low=middle;}
+                catch(error){if(error.name!=='QuotaExceededError')throw error;high=middle;}
+            }
+            return {used:low,limited:high<16*1024*1024};
+        }""")
+        self.assertTrue(with_quota["limited"])
+        page.locator("#logspecies").fill("Recovery sample")
+        page.locator("#lognotes").fill("This entry is deliberately larger than the space left in storage.")
+        page.get_by_role("button",name="Save fishing log entry").click()
+        expect(page.locator("#storage-warning")).to_be_visible()
+        expect(page.locator("#log-save-status")).to_contain_text("Entry kept in this tab")
+        expect(page.locator("#logentries")).to_contain_text("Recovery sample")
+        self.assertIsNone(page.evaluate("localStorage.getItem('marinecastFishingLog')"))
+        with page.expect_download() as recovery:
+            page.get_by_role("button",name="Export recovery backup").click()
+        payload=json.loads(Path(recovery.value.path()).read_text())
+        self.assertEqual(recovery.value.suggested_filename,"marinecast-recovery.json")
+        self.assertEqual(payload["entries"][0]["species"],"Recovery sample")
+        self.assertIn("marinecastFishingLog",payload["recovery"]["unsavedKeys"])
+        page.goto(self.url+"#backups")
+        with page.expect_download() as complete:
+            page.get_by_role("button",name="Export full backup (JSON)").click()
+        self.assertEqual(json.loads(Path(complete.value.path()).read_text())["entries"],payload["entries"])
+        expect(page.locator("#backup-status")).to_contain_text("Recovery backup exported")
+
+        second=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(ROOT)))
+        threading.Thread(target=second.serve_forever,daemon=True).start()
+        self.addCleanup(second.server_close)
+        self.addCleanup(second.shutdown)
+        other=self.context.new_page()
+        other.route("https://**/*",self.mock_provider)
+        other.goto(f"http://127.0.0.1:{second.server_port}/#backups")
+        other.locator("#restore").set_input_files(recovery.value.path())
+        expect(other.locator("#restore-summary")).to_contain_text("1 fishing log entries to add")
+        other.get_by_role("button",name="Restore backup",exact=True).click()
+        expect(other.locator("#backup-status")).to_contain_text("Backup merged")
+        self.assertEqual(other.evaluate("JSON.parse(localStorage.marinecastFishingLog)[0].species"),"Recovery sample")
+        other.close()
+
+        page.evaluate("localStorage.removeItem('test-quota-fill')")
+        page.get_by_role("button",name="Retry saving").click()
+        expect(page.locator("#storage-warning")).to_be_hidden()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastFishingLog)"),payload["entries"])
+
+    def test_silent_storage_writes_are_detected_for_trip_favorites_and_preferences(self):
+        page = self.page
+        page.goto(self.url+"#catch")
+        page.evaluate("""() => {
+            window.startStorageWrite=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(key,value){
+                if(['marinecastCatchTrip','marinecastFavoriteSpecies','marineIQfavorites','marinecastAppearance'].includes(key))return;
+                return startStorageWrite.call(this,key,value);
+            };
+        }""")
+        page.get_by_role("button",name="Start trip",exact=True).click()
+        page.get_by_label("Species category").select_option("lingcod")
+        page.get_by_role("button",name="Add species").click()
+        page.get_by_role("button",name="Add retained Lingcod").click()
+        page.get_by_text("Released · 0",exact=True).click()
+        page.get_by_role("button",name="Add released Lingcod").click()
+        expect(page.locator("#catch-status")).to_contain_text("Trip changes are in this tab")
+        self.assertIsNone(page.evaluate("localStorage.getItem('marinecastCatchTrip')"))
+        page.goto(self.url+"#overview")
+        page.get_by_role("button",name="Save favorite",exact=True).click()
+        page.goto(self.url+"#rules")
+        page.get_by_role("searchbox").fill("white sturgeon")
+        page.get_by_role("button",name="Favorite White sturgeon",exact=True).click()
+        page.goto(self.url+"#settings")
+        page.locator("#appearance").select_option("light")
+        expect(page.locator("#storage-warning")).to_be_visible()
+        with page.expect_download() as rescue:
+            page.get_by_role("button",name="Export recovery backup").click()
+        data=json.loads(Path(rescue.value.path()).read_text())
+        self.assertEqual((data["activeTrip"]["catches"][0]["retained"],data["activeTrip"]["catches"][0]["released"]),(1,1))
+        self.assertEqual(data["favorites"]["species"],["white-sturgeon"])
+        self.assertEqual(len(data["favorites"]["locations"]),1)
+        self.assertEqual(data["preferences"]["marinecastAppearance"],"light")
+        page.evaluate("() => { Storage.prototype.setItem=window.startStorageWrite; }")
+        page.get_by_role("button",name="Retry saving").click()
+        expect(page.locator("#storage-warning")).to_be_hidden()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastCatchTrip)"),data["activeTrip"])
+
+    def test_retry_does_not_overwrite_a_concurrent_saved_log(self):
+        page=self.page
+        page.goto(self.url+"#log")
+        page.evaluate("""() => {
+            window.startStorageWrite=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(key,value) {
+                if(key==='marinecastFishingLog')throw Error('Failure fixture');
+                return startStorageWrite.call(this,key,value);
+            };
+        }""")
+        page.locator("#logspecies").fill("Tab-only sample")
+        page.get_by_role("button",name="Save fishing log entry").click()
+        saved=[{"id":"other-tab-log","date":DAY,"location":"Pier","species":"Other tab sample","count":1}]
+        other=self.context.new_page()
+        other.route("https://**/*",self.mock_provider)
+        other.goto(self.url+"#settings")
+        other.evaluate("rows=>localStorage.setItem('marinecastFishingLog',JSON.stringify(rows))",saved)
+        page.evaluate("() => { Storage.prototype.setItem=window.startStorageWrite; }")
+        page.get_by_role("button",name="Retry saving").click()
+        expect(page.locator("#storage-warning")).to_contain_text("Saved data changed in another tab")
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastFishingLog)"),saved)
+        with page.expect_download() as local:
+            page.get_by_role("button",name="Export recovery backup").click()
+        with page.expect_download() as disk:
+            page.get_by_role("button",name="Export saved copy").click()
+        self.assertEqual(json.loads(Path(local.value.path()).read_text())["entries"][0]["species"],"Tab-only sample")
+        self.assertEqual(json.loads(Path(disk.value.path()).read_text())["entries"],saved)
 
     def test_restore_write_failure_preserves_existing_data(self):
         page = self.page
@@ -1944,11 +2064,11 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3200');
+            const cache = await caches.open('marine-iq-v3210');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=309')) &&
-                Boolean(await cache.match('./marine-rules.js?v=3200')) &&
-                Boolean(await cache.match('./fishing-rules.json?v=3200'));
+                Boolean(await cache.match('./marine-rules.js?v=3210')) &&
+                Boolean(await cache.match('./fishing-rules.json?v=3210'));
         }"""))
         page.evaluate("localStorage.setItem('marinecastAppearance', 'light')")
         response = page.goto(self.url + "offline-check")

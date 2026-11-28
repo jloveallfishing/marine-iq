@@ -1,5 +1,5 @@
 window.MarineRules = (() => {
-  const release = '3.2.0';
+  const release = '3.2.1';
   const fields = {
     minimum: 'Minimum size', maximum: 'Maximum size', bag: 'Daily bag limit',
     possession: 'Possession limit', season: 'Season', depth: 'Depth restrictions',
@@ -239,7 +239,7 @@ window.MarineRules = (() => {
 
   let snapshotRequest;
   function loadSnapshot() {
-    snapshotRequest ??= fetch('./fishing-rules.json?v=3200').then(response => {
+    snapshotRequest ??= fetch('./fishing-rules.json?v=3210').then(response => {
       if (!response.ok) throw Error('Rules download failed');
       return response.json();
     }).then(snapshot => {
@@ -395,7 +395,7 @@ window.MarineRules = (() => {
     const tripDate = document.getElementById('rules-trip-date');
     let favorites = new Set();
     try {
-      const saved = JSON.parse(localStorage.getItem(favoritesKey) || '[]');
+      const saved = JSON.parse(MarineData.getValue(favoritesKey) || '[]');
       if (Array.isArray(saved)) favorites = new Set(saved);
     } catch {}
     const context = document.getElementById('rules-context');
@@ -554,7 +554,7 @@ window.MarineRules = (() => {
           select.append(group);
         }
         try {
-          const saved = localStorage.getItem(regionPreference);
+          const saved = MarineData.getValue(regionPreference);
           if (Object.hasOwn(snapshot.regions, saved)) select.value = saved;
         } catch {}
         data = snapshot;
@@ -573,7 +573,7 @@ window.MarineRules = (() => {
     }
 
     select.addEventListener('change', () => {
-      try { localStorage.setItem(regionPreference, select.value); } catch {}
+      try { MarineData.write(regionPreference, select.value); } catch {}
       render();
     });
     search.addEventListener('input', render);
@@ -588,7 +588,7 @@ window.MarineRules = (() => {
       const id = button.dataset.species;
       if (favorites.has(id)) favorites.delete(id);
       else favorites.add(id);
-      try { localStorage.setItem(favoritesKey, JSON.stringify([...favorites])); } catch {}
+      try { MarineData.write(favoritesKey, JSON.stringify([...favorites])); } catch {}
       if (favoriteOnly.checked && !favorites.has(id)) {
         render();
         favoriteOnly.focus();

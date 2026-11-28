@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.1
+
+- Verify personal-data writes and retain unsaved changes in the active tab with retry and recovery export.
+- Clarify the restore preview and show trip replacement only for a conflict.
+- Verify rollback writes before clearing the restore journal.
+
 ## 3.2.0
 
 - Export a complete local backup, preview and merge current or legacy backups, and delete personal data from Settings.

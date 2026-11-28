@@ -30,9 +30,63 @@ window.MarineData = (() => {
   };
   const personalKeys = [...Object.values(keys),...Object.keys(preferenceChecks)];
   function toggle(v) { return v==='true'||v==='false'; }
-  function read(key,fallback) {
-    const raw=localStorage.getItem(key);
+  const pending=new Map(), remembered=new Map(), unreadable=new Set();
+  let recoveryPending=false;
+  function readSaved(key) {
+    try {
+      const value=localStorage.getItem(key);
+      remembered.set(key,value);
+      unreadable.delete(key);
+      return value;
+    } catch {
+      unreadable.add(key);
+      return remembered.get(key)??null;
+    }
+  }
+  function getValue(key) {
+    return pending.has(key)?pending.get(key).value:readSaved(key);
+  }
+  function read(key,fallback,get=getValue) {
+    const raw=get(key);
     return raw===null?fallback:JSON.parse(raw);
+  }
+  function verifiedWrite(key,value) {
+    if(value===null)localStorage.removeItem(key);
+    else localStorage.setItem(key,value);
+    if(localStorage.getItem(key)!==value)throw Error('Storage write could not be verified.');
+  }
+  function warning() {
+    const banner=document.getElementById('storage-warning');
+    if(!banner)return;
+    banner.hidden=!pending.size&&!recoveryPending;
+    const conflicts=[...pending.values()].some(item=>item.conflict);
+    document.getElementById('storage-warning-message').textContent=recoveryPending
+      ? 'Storage recovery is pending. Retry before closing this tab.'
+      : conflicts?'Saved data changed in another tab. Export both copies before closing this tab.'
+      : 'Changes could not be saved. They are in this tab only. Retry or export a recovery backup before closing.';
+    document.getElementById('storage-export-saved').hidden=!conflicts;
+  }
+  function write(key,value) {
+    const item=pending.get(key)||{previous:remembered.get(key)};
+    item.value=value;
+    try {
+      if(recoveryPending||localStorage.getItem(journalKey))throw Error('Recovery pending.');
+      const current=localStorage.getItem(key);
+      if(!pending.has(key))item.previous=current;
+      item.conflict=current!==value&&current!==item.previous&&
+        !(item.previous===undefined&&current===null);
+      if(item.conflict)throw Error('Storage changed in another tab.');
+      if(current!==value)verifiedWrite(key,value);
+      remembered.set(key,value);
+      unreadable.delete(key);
+      pending.delete(key);
+      warning();
+      return true;
+    } catch {
+      pending.set(key,item);
+      warning();
+      return false;
+    }
   }
   const pointKey = (lat,lon) => lat+','+lon;
   const arrayKey = row => pointKey(row[1],row[2]);
@@ -98,10 +152,12 @@ window.MarineData = (() => {
     const raw=localStorage.getItem(journalKey);
     if (!raw) return;
     const previous=JSON.parse(raw);
-    for (const key of personalKeys) if(Object.hasOwn(previous,key)) localStorage.removeItem(key);
-    for (const key of personalKeys) if(Object.hasOwn(previous,key)&&previous[key]!==null)
-      localStorage.setItem(key,previous[key]);
-    localStorage.removeItem(journalKey);
+    const changed=personalKeys.filter(key=>Object.hasOwn(previous,key)&&localStorage.getItem(key)!==previous[key]);
+    // Clear only partial writes to make quota available before restoring earlier values.
+    for(const key of changed)verifiedWrite(key,null);
+    for(const key of changed)if(previous[key]!==null)verifiedWrite(key,previous[key]);
+    verifiedWrite(journalKey,null);
+    recoveryPending=false;
   }
 
   function commit(patch) {
@@ -113,35 +169,29 @@ window.MarineData = (() => {
       else previous[key]=raw;
     }
     if (!Object.keys(patch).length) return;
-    localStorage.setItem(journalKey,JSON.stringify(previous));
     try {
-      for (const [key,value] of Object.entries(patch)) {
-        if(value===null)localStorage.removeItem(key);
-        else localStorage.setItem(key,value);
-      }
-      localStorage.removeItem(journalKey);
+      verifiedWrite(journalKey,JSON.stringify(previous));
+      for(const [key,value] of Object.entries(patch))verifiedWrite(key,value);
+      verifiedWrite(journalKey,null);
     } catch (error) {
-      recover();
+      try {recover();} catch {recoveryPending=true;warning();}
       throw error;
     }
   }
 
-  function exportData(presets,release) {
-    const spots=read(keys.locations,[]).map(identifySpot);
-    const entries=identifyLegacyLogs(read(keys.log,[]));
-    // Persist locally generated IDs before handing out a backup.
-    if(spots.length) localStorage.setItem(keys.locations,JSON.stringify(spots));
-    if(entries.length) localStorage.setItem(keys.log,JSON.stringify(entries));
+  function exportData(presets,release,get=getValue) {
+    const spots=read(keys.locations,[],get).map(identifySpot);
+    const entries=identifyLegacyLogs(read(keys.log,[],get));
     return {
       format:'marinecast-backup',version:2,release,exportedAt:new Date().toISOString(),
       locations:spots.map(([name,latitude,longitude,,id])=>({id,name,latitude,longitude})),
       favorites:{
-        locations:read(keys.locationFavorites,[]).map(i=>i<presets.length?presetId(presets[i]):spots[i-presets.length]?.[4]).filter(Boolean),
-        species:read(keys.speciesFavorites,[])
+        locations:read(keys.locationFavorites,[],get).map(i=>i<presets.length?presetId(presets[i]):spots[i-presets.length]?.[4]).filter(Boolean),
+        species:read(keys.speciesFavorites,[],get)
       },
-      entries,statistics:statistics(entries),activeTrip:read(keys.draft,null),
-      lastLocation:read(keys.last,null),recentPlaces:read(keys.recent,[]),
-      preferences:Object.fromEntries(Object.keys(preferenceChecks).map(key=>[key,localStorage.getItem(key)])
+      entries,statistics:statistics(entries),activeTrip:read(keys.draft,null,get),
+      lastLocation:read(keys.last,null,get),recentPlaces:read(keys.recent,[],get),
+      preferences:Object.fromEntries(Object.keys(preferenceChecks).map(key=>[key,get(key)])
         .filter(([key,value])=>value!==null&&preferenceChecks[key](value)))
     };
   }
@@ -178,19 +228,22 @@ window.MarineData = (() => {
     return value;
   }
   function merge(data,presets,{applyPreferences=false,replaceDraft=false}={}) {
-    const patch = {}, preview={logs:0,duplicateLogs:0,places:0,duplicatePlaces:0,favorites:0,species:0,
+    const patch = {}, preview={logs:0,duplicateLogs:0,places:0,duplicatePlaces:0,conflictingLogs:0,conflictingPlaces:0,favorites:0,species:0,
       preferences:Object.keys(data.preferences||{}).length,draft:'No trip in backup',conflict:false};
     const current=identifyLegacyLogs(read(keys.log,[]));
     const identity=row=>row.tripId||row.id;
     const fingerprint=({id,tripId,...row})=>JSON.stringify(canonical(row));
-    const ids=new Set(current.map(identity)), legacy=new Set(current.filter(row=>!row.tripId).map(fingerprint));
+    const ids=new Map(current.map(row=>[identity(row),row])), legacy=new Set(current.filter(row=>!row.tripId).map(fingerprint));
     const added=[];
     for(const row of data.entries) {
-      if((identity(row)&&ids.has(identity(row)))||(!identity(row)&&legacy.has(fingerprint(row)))) {
-        preview.duplicateLogs++; continue;
+      const match=ids.get(identity(row));
+      if(match) {
+        preview[fingerprint(match)===fingerprint(row)?'duplicateLogs':'conflictingLogs']++;
+        continue;
       }
+      if(!identity(row)&&legacy.has(fingerprint(row))) {preview.duplicateLogs++;continue;}
       const item=identifyLegacyLogs([{...row}])[0];
-      ids.add(identity(item));
+      ids.set(identity(item),item);
       if(!item.tripId) legacy.add(fingerprint(item));
       added.push(item);
     }
@@ -203,14 +256,16 @@ window.MarineData = (() => {
       const usedIds=new Map(spots.map((row,i)=>[row[4],presets.length+i]));
       const indexById=new Map(presets.map((row,i)=>[presetId(row),i]));
       for(const row of data.locations) {
-        let index=usedIds.get(row[4]) ?? existing.get(arrayKey(row));
+        const sameId=usedIds.get(row[4]);
+        let index=sameId ?? existing.get(arrayKey(row));
         if(index===undefined) {
           index=all.length;
           const copy=[...row];
           usedIds.set(copy[4],index);
           all.push(copy);spots.push(copy);existing.set(arrayKey(copy),index);
           preview.places++;
-        } else preview.duplicatePlaces++;
+        } else if(sameId!==undefined&&(arrayKey(all[index])!==arrayKey(row)||all[index][0]!==row[0]))preview.conflictingPlaces++;
+        else preview.duplicatePlaces++;
         indexById.set(row[4],index);
       }
       const favorites=read(keys.locationFavorites,[]);
@@ -273,24 +328,62 @@ window.MarineData = (() => {
         p.places+' saved locations to add · '+p.duplicatePlaces+' already present or repeated',
         p.favorites+' favorite locations · '+p.species+' favorite species to add',
         p.preferences+' preferences in this backup'+(prefs.checked?' · apply to this device':''),
+        (p.conflictingLogs||p.conflictingPlaces)?p.conflictingLogs+' conflicting log entries · '+p.conflictingPlaces+' conflicting locations. Existing records will be kept.':'',
         p.draft
-      ].join('\n');
+      ].filter(Boolean).join('\n');
       el('restore-preferences-option').hidden=!p.preferences;
       el('restore-trip-option').hidden=!p.conflict;
       pane.hidden=false;
       reviewed={preview:plan.preview,live:JSON.stringify(personalKeys.map(key=>localStorage.getItem(key)))};
     }
-    el('backup').onclick=()=>{
+    function download(savedOnly=false) {
       try {
-        recover();
-        const data=exportData(presets,release);
+        const data=exportData(presets,release,savedOnly?readSaved:getValue);
+        const recovery=!savedOnly&&(pending.size||unreadable.size||recoveryPending);
+        if(recovery) data.recovery={unsavedKeys:[...pending.keys()],unreadableKeys:[...unreadable],rollbackPending:recoveryPending};
         const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
         const link=document.createElement('a');
-        link.href=url;link.download='marinecast-backup.json';link.click();
+        link.href=url;
+        link.download=recovery?'marinecast-recovery.json':savedOnly?'marinecast-saved-copy.json':'marinecast-backup.json';
+        link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
-        message.textContent='Complete backup exported.';
-      } catch {message.textContent='Backup could not be exported. Existing data is still on this device.';}
+        const exported=unreadable.size?'Best-effort backup exported. Some saved data could not be read.':
+          recovery?'Recovery backup exported with changes from this tab.':
+          savedOnly?'Saved copy exported.':'Complete backup exported.';
+        message.textContent=exported;
+        if(recovery||savedOnly)document.getElementById('storage-recovery-result').textContent=exported;
+      } catch {message.textContent='Backup could not be exported. Keep this tab open and try again.';}
+    }
+    el('backup').onclick=()=>download();
+    el('storage-export').onclick=()=>download();
+    el('storage-export-saved').onclick=()=>download(true);
+    el('storage-retry').onclick=()=>{
+      try {
+        if(recoveryPending||localStorage.getItem(journalKey)) {
+          recover();
+          recoveryPending=false;
+          // Read the recovered on-disk state again before any further editing.
+          if(!pending.size){location.reload();return;}
+        }
+      } catch {recoveryPending=true;warning();return;}
+      const saved=[];
+      for(const [key,item] of pending)if(write(key,item.value))saved.push(key);
+      if(saved.length)window.dispatchEvent(new CustomEvent('marinecast-storage-retried',{detail:saved}));
+      warning();
+      if(!pending.size)message.textContent='All pending changes were saved.';
     };
+    warning();
+    window.addEventListener('storage',event=>{
+      const item=pending.get(event.key);
+      if(!item)return;
+      item.conflict=event.newValue!==item.previous&&event.newValue!==item.value;
+      warning();
+    });
+    window.addEventListener('beforeunload',event=>{
+      if(!pending.size)return;
+      event.preventDefault();
+      event.returnValue='';
+    });
     input.onchange=async()=>{
       const file=input.files[0];
       reset();
@@ -311,6 +404,10 @@ window.MarineData = (() => {
     prefs.onchange=draft.onchange=show;
     el('restore-cancel').onclick=()=>{reset();message.textContent='Restore canceled.';};
     el('restore-apply').onclick=()=>{
+      if(pending.size||recoveryPending){
+        message.textContent='Resolve unsaved changes before restoring. Retry saving or export a recovery backup.';
+        return;
+      }
       try {
         const plan=merge(incoming,presets,{applyPreferences:prefs.checked,replaceDraft:draft.checked});
         // New IDs for legacy rows can vary before the first write. Compare the visible impact and live inputs.
@@ -330,6 +427,7 @@ window.MarineData = (() => {
       if(!confirm('Delete all MarineCast fishing logs, trips, saved places, favorites and settings from this browser? Export a backup first if you want to keep them.'))return;
       try {
         commit(Object.fromEntries(personalKeys.map(key=>[key,null])));
+        pending.clear();
         location.replace(location.pathname+'?data-update=deleted#backups');
       } catch {message.textContent='Data could not be deleted. Export a backup and try again.';}
     };
@@ -341,6 +439,6 @@ window.MarineData = (() => {
   }
 
   // A failed recovery should not prevent reading the rest of the app.
-  try {recover();} catch {}
-  return {install,identifySpot,identifyLog,identifyLegacyLogs};
+  try {recover();} catch {recoveryPending=true;}
+  return {install,identifySpot,identifyLog,identifyLegacyLogs,getValue,write,hasPending:key=>pending.has(key),hasUnsaved:()=>pending.size>0||recoveryPending};
 })();
