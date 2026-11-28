@@ -1,0 +1,24 @@
+[development]
+release_branch = "main"
+hosting = "GitHub Pages"
+backend = "local Supabase"
+email = "local Mailpit"
+public_registration = false
+
+[staging]
+release_branch = "staging"
+hosting = "Cloudflare Pages (protected preview)"
+backend = "dedicated test project"
+email = "local Mailpit until separate authorization"
+public_registration = false
+automatic_deploys = false
+
+[beta]
+release_branch = "beta"
+hosting = "Cloudflare Pages (manual deployment)"
+origin = "https://app.jloveallfishing.com"
+backend = "dedicated beta project"
+email = "Supabase Auth via Resend SMTP, disabled until approval"
+public_registration = false
+automatic_deploys = false
+payments = false
