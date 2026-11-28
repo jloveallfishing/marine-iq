@@ -35,7 +35,9 @@
       if (sessionStorage.getItem('marinecast-beta-password-flow') || !sessionStorage.getItem(sessionKey) || Date.now()-checkedAt < 45000) return;
       checkedAt = Date.now();
       const current = generation;
-      start ??= script('./vendor/supabase/supabase.js').then(()=>script('./beta-client.js?v=3300'));
+      start ??= window.MarineBeta ? Promise.resolve() :
+        (window.supabase ? Promise.resolve() : script('./vendor/supabase/supabase.js'))
+          .then(()=>window.MarineBeta ? undefined : script('./beta-client.js?v=3310'));
       await start;
       const connection = await MarineBeta.connect();
       if (!connection || current !== generation) return;

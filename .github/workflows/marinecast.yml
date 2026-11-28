@@ -39,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.install == 'chromium'
         with:
-          name: marinecast-3.3.0-synthetic-screenshots
+          name: marinecast-3.3.1-synthetic-screenshots
           path: test-screenshots/
 
   publish:

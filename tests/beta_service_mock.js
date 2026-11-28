@@ -5,7 +5,7 @@
   const read = () => JSON.parse(sessionStorage.getItem(key) || 'null');
   const set = (email,aal='aal1') => {
     const user = {id:email,email};
-    const session = {user,aal};
+    const session = {user,aal,expires_at:Math.floor(Date.now()/1000)+3600};
     sessionStorage.setItem(key,JSON.stringify(session));
     return session;
   };
@@ -45,7 +45,8 @@
     rpc:async (name,args={}) => {
       window.syntheticCalls.push(name);
       const {session,owner,ownerMfa} = current();
-      if (name==='beta_membership') return ok({active:Boolean(session),pro:session?.user.email==='pro@example.invalid',owner,ownerMfa});
+      if (name==='beta_save_backup') return ok(await window.syntheticBackup?.('save',session.user.id,args));
+      if (name==='beta_membership') return ok({active:Boolean(session)&&sessionStorage.getItem('test-suspended')!=='yes',pro:session?.user.email==='pro@example.invalid',owner,ownerMfa});
       if (name==='beta_submit_feedback') return session?ok(null):fail('Access denied');
       if (name==='beta_photo_catalog' && !args.include_drafts) return ok(photos.filter(photo=>photo.published));
       if (!ownerMfa) return fail('Owner MFA required');
@@ -69,6 +70,7 @@
       }
       return ok(null);
     },
+    from:()=>({select:()=>({maybeSingle:async()=>ok((await window.syntheticBackup?.('read',read().user.id,{}))??null)})}),
     storage:{from:()=>({
       upload:async () => current().ownerMfa ? ok(null):fail('Forbidden'),
       createSignedUrl:async () => ok({signedUrl:'https://supabase.example.invalid/sample.jpg'}),

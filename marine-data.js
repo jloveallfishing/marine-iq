@@ -1,10 +1,12 @@
 window.MarineData = (() => {
+  const store = MarineWorkspace.storage;
   const keys = {
     locations:'marinecastCustomSpots', locationFavorites:'marineIQfavorites',
     speciesFavorites:'marinecastFavoriteSpecies', log:'marinecastFishingLog',
     draft:'marinecastCatchTrip', last:'marinecastLastSpot', recent:'marinecastRecentPlaces'
   };
   const journalKey = 'marinecastDataRestoreJournal';
+  const syncKey = 'sync-state';
   const text = (v,max=1000) => typeof v==='string' && v.length<=max;
   const id = v => typeof v==='string' && /^[a-zA-Z0-9][a-zA-Z0-9:_.-]{0,127}$/.test(v);
   const date = v => typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
@@ -34,7 +36,7 @@ window.MarineData = (() => {
   let recoveryPending=false;
   function readSaved(key) {
     try {
-      const value=localStorage.getItem(key);
+      const value=store.getItem(key);
       remembered.set(key,value);
       unreadable.delete(key);
       return value;
@@ -51,9 +53,9 @@ window.MarineData = (() => {
     return raw===null?fallback:JSON.parse(raw);
   }
   function verifiedWrite(key,value) {
-    if(value===null)localStorage.removeItem(key);
-    else localStorage.setItem(key,value);
-    if(localStorage.getItem(key)!==value)throw Error('Storage write could not be verified.');
+    if(value===null)store.removeItem(key);
+    else store.setItem(key,value);
+    if(store.getItem(key)!==value)throw Error('Storage write could not be verified.');
   }
   function warning() {
     const banner=document.getElementById('storage-warning');
@@ -70,13 +72,16 @@ window.MarineData = (() => {
     const item=pending.get(key)||{previous:remembered.get(key)};
     item.value=value;
     try {
-      if(recoveryPending||localStorage.getItem(journalKey))throw Error('Recovery pending.');
-      const current=localStorage.getItem(key);
+      if(recoveryPending||store.getItem(journalKey))throw Error('Recovery pending.');
+      const current=store.getItem(key);
       if(!pending.has(key))item.previous=current;
       item.conflict=current!==value&&current!==item.previous&&
         !(item.previous===undefined&&current===null);
       if(item.conflict)throw Error('Storage changed in another tab.');
-      if(current!==value)verifiedWrite(key,value);
+      if(current!==value){
+        verifiedWrite(key,value);
+        if(!MarineWorkspace.guest)window.dispatchEvent(new Event('marinecast-private-write'));
+      }
       remembered.set(key,value);
       unreadable.delete(key);
       pending.delete(key);
@@ -85,6 +90,7 @@ window.MarineData = (() => {
     } catch {
       pending.set(key,item);
       warning();
+      if(!MarineWorkspace.guest && MarineWorkspace.current())window.dispatchEvent(new Event('marinecast-private-write'));
       return false;
     }
   }
@@ -149,10 +155,10 @@ window.MarineData = (() => {
 
   // A journal is written before any changes. Recovery also runs before the app reads its state.
   function recover() {
-    const raw=localStorage.getItem(journalKey);
+    const raw=store.getItem(journalKey);
     if (!raw) return;
     const previous=JSON.parse(raw);
-    const changed=personalKeys.filter(key=>Object.hasOwn(previous,key)&&localStorage.getItem(key)!==previous[key]);
+    const changed=[...personalKeys,...(MarineWorkspace.guest?[]:[syncKey])].filter(key=>Object.hasOwn(previous,key)&&store.getItem(key)!==previous[key]);
     // Clear only partial writes to make quota available before restoring earlier values.
     for(const key of changed)verifiedWrite(key,null);
     for(const key of changed)if(previous[key]!==null)verifiedWrite(key,previous[key]);
@@ -161,10 +167,10 @@ window.MarineData = (() => {
   }
 
   function commit(patch) {
-    if(localStorage.getItem(journalKey))throw Error('Recovery pending.');
+    if(store.getItem(journalKey))throw Error('Recovery pending.');
     const previous={};
     for (const [key,value] of Object.entries(patch)) {
-      const raw=localStorage.getItem(key);
+      const raw=store.getItem(key);
       if (raw===value) delete patch[key];
       else previous[key]=raw;
     }
@@ -227,10 +233,11 @@ window.MarineData = (() => {
     if (obj(value)) return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
     return value;
   }
-  function merge(data,presets,{applyPreferences=false,replaceDraft=false}={}) {
+  function merge(data,presets,{applyPreferences=false,replaceDraft=false,readKey=getValue}={}) {
+    const fromWorkspace=(key,fallback)=>read(key,fallback,readKey);
     const patch = {}, preview={logs:0,duplicateLogs:0,places:0,duplicatePlaces:0,conflictingLogs:0,conflictingPlaces:0,favorites:0,species:0,
       preferences:Object.keys(data.preferences||{}).length,draft:'No trip in backup',conflict:false};
-    const current=identifyLegacyLogs(read(keys.log,[]));
+    const current=identifyLegacyLogs(fromWorkspace(keys.log,[]));
     const identity=row=>row.tripId||row.id;
     const fingerprint=({id,tripId,...row})=>JSON.stringify(canonical(row));
     const ids=new Map(current.map(row=>[identity(row),row])), legacy=new Set(current.filter(row=>!row.tripId).map(fingerprint));
@@ -251,7 +258,7 @@ window.MarineData = (() => {
     preview.logs=added.length;
 
     if(data.locations) {
-      const spots=read(keys.locations,[]).map(identifySpot), all=[...presets,...spots];
+      const spots=fromWorkspace(keys.locations,[]).map(identifySpot), all=[...presets,...spots];
       const existing=new Map(all.map((row,i)=>[arrayKey(row),i]));
       const usedIds=new Map(spots.map((row,i)=>[row[4],presets.length+i]));
       const indexById=new Map(presets.map((row,i)=>[presetId(row),i]));
@@ -268,29 +275,29 @@ window.MarineData = (() => {
         else preview.duplicatePlaces++;
         indexById.set(row[4],index);
       }
-      const favorites=read(keys.locationFavorites,[]);
+      const favorites=fromWorkspace(keys.locationFavorites,[]);
       const merged=[...new Set([...favorites,...data.favoriteLocations.map(key=>indexById.get(key))])];
       preview.favorites=merged.length-new Set(favorites).size;
       patch[keys.locations]=JSON.stringify(spots);
       patch[keys.locationFavorites]=JSON.stringify(merged);
-      if(data.lastLocation&&!read(keys.last,null)) {
+      if(data.lastLocation&&!fromWorkspace(keys.last,null)) {
         const index=existing.get(arrayKey(data.lastLocation));
         if(index!==undefined)patch[keys.last]=JSON.stringify(all[index].slice(0,3));
       }
     }
     if(data.speciesFavorites) {
-      const current=read(keys.speciesFavorites,[]), merged=[...new Set([...current,...data.speciesFavorites])];
+      const current=fromWorkspace(keys.speciesFavorites,[]), merged=[...new Set([...current,...data.speciesFavorites])];
       preview.species=merged.length-new Set(current).size;
       patch[keys.speciesFavorites]=JSON.stringify(merged);
     }
     if(data.recentPlaces?.length) {
       const recent=new Map();
-      for(const row of [...read(keys.recent,[]),...data.recentPlaces]) {
+      for(const row of [...fromWorkspace(keys.recent,[]),...data.recentPlaces]) {
         if(!recent.has(arrayKey(row)))recent.set(arrayKey(row),row.slice(0,3));
       }
       patch[keys.recent]=JSON.stringify([...recent.values()].slice(0,8));
     }
-    const localDraft=read(keys.draft,null);
+    const localDraft=fromWorkspace(keys.draft,null);
     if(data.activeTrip) {
       if(ids.has(data.activeTrip.id))preview.draft='Trip already saved in the fishing log';
       else if(localDraft&&JSON.stringify(canonical(localDraft))===JSON.stringify(canonical(data.activeTrip)))preview.draft='Trip already present';
@@ -309,9 +316,10 @@ window.MarineData = (() => {
 
   function install({presets,release}) {
     const el=id=>document.getElementById(id);
+    const importGuest=el('import-anonymous');
     const input=el('restore'), pane=el('restore-preview'), message=el('backup-status');
     const prefs=el('restore-preferences'), draft=el('restore-trip'), summary=el('restore-summary');
-    let incoming, reviewed, selection=0;
+    let incoming, reviewed, selection=0, syncController;
     function reset() {
       selection++;
       input.value='';
@@ -334,7 +342,29 @@ window.MarineData = (() => {
       el('restore-preferences-option').hidden=!p.preferences;
       el('restore-trip-option').hidden=!p.conflict;
       pane.hidden=false;
-      reviewed={preview:plan.preview,live:JSON.stringify(personalKeys.map(key=>localStorage.getItem(key)))};
+      reviewed={preview:plan.preview,live:JSON.stringify(personalKeys.map(key=>store.getItem(key)))};
+    }
+    if(!MarineWorkspace.guest) {
+      importGuest.hidden=false;
+      importGuest.onclick=()=>{
+        try {
+          const backup=exportData(presets,release,key=>localStorage.getItem(key));
+          reset();
+          incoming=parse(backup,presets);
+          show();
+          message.textContent='Review a copy of this browser’s anonymous records. Nothing moves until you approve. The anonymous records stay in place.';
+        } catch {reset();message.textContent='Anonymous records could not be read.';}
+      };
+      syncController=window.MarineAccountSync?.install({
+        snapshot:()=>exportData(presets,release),
+        validateCloud:backup=>parse(backup,presets),
+        replace:backup=>{
+          if(pending.size||unreadable.size||recoveryPending)throw Error('Resolve pending local storage changes first.');
+          const plan=merge(parse(backup,presets),presets,{applyPreferences:true,replaceDraft:true,readKey:()=>null});
+          commit({...Object.fromEntries(personalKeys.map(key=>[key,null])),...plan.patch});
+        },
+        isPending:()=>pending.size||unreadable.size||recoveryPending
+      });
     }
     function download(savedOnly=false) {
       try {
@@ -359,7 +389,7 @@ window.MarineData = (() => {
     el('storage-export-saved').onclick=()=>download(true);
     el('storage-retry').onclick=()=>{
       try {
-        if(recoveryPending||localStorage.getItem(journalKey)) {
+        if(recoveryPending||store.getItem(journalKey)) {
           recover();
           recoveryPending=false;
           // Read the recovered on-disk state again before any further editing.
@@ -374,9 +404,10 @@ window.MarineData = (() => {
     };
     warning();
     window.addEventListener('storage',event=>{
-      const item=pending.get(event.key);
+      const change=MarineWorkspace.change(event);
+      const item=pending.get(change.key);
       if(!item)return;
-      item.conflict=event.newValue!==item.previous&&event.newValue!==item.value;
+      item.conflict=change.newValue!==item.previous&&change.newValue!==item.value;
       warning();
     });
     window.addEventListener('beforeunload',event=>{
@@ -411,7 +442,7 @@ window.MarineData = (() => {
       try {
         const plan=merge(incoming,presets,{applyPreferences:prefs.checked,replaceDraft:draft.checked});
         // New IDs for legacy rows can vary before the first write. Compare the visible impact and live inputs.
-        const live=personalKeys.map(key=>localStorage.getItem(key));
+        const live=personalKeys.map(key=>store.getItem(key));
         if(JSON.stringify(live)!==reviewed.live||JSON.stringify(plan.preview)!==JSON.stringify(reviewed.preview)) {
           show();
           message.textContent='Local data changed. Review this updated preview before restoring.';
@@ -424,12 +455,18 @@ window.MarineData = (() => {
       }
     };
     el('delete-local-data').onclick=()=>{
-      if(!confirm('Delete all MarineCast fishing logs, trips, saved places, favorites and settings from this browser? Export a backup first if you want to keep them.'))return;
+      const extra=MarineWorkspace.guest?'':' Cloud sync will pause and any cloud copy will be kept.';
+      if(!confirm('Delete all MarineCast fishing logs, trips, saved places, favorites and settings from this browser? Export a backup first if you want to keep them.'+extra))return;
       try {
-        commit(Object.fromEntries(personalKeys.map(key=>[key,null])));
+        syncController?.beginDelete();
+        const selected=MarineWorkspace.guest?personalKeys:[...personalKeys,syncKey];
+        commit(Object.fromEntries(selected.map(key=>[key,null])));
         pending.clear();
         location.replace(location.pathname+'?data-update=deleted#backups');
-      } catch {message.textContent='Data could not be deleted. Export a backup and try again.';}
+      } catch(error) {
+        syncController?.cancelDelete();
+        message.textContent=error.message.startsWith('Wait for')?error.message:'Data could not be deleted. Export a backup and try again.';
+      }
     };
     const result=new URL(location.href).searchParams.get('data-update');
     if(result==='restored'||result==='deleted'){

@@ -21,3 +21,11 @@ port = 54324
 # The handler validates the JWT through Supabase Auth and checks AAL and role in SQL.
 [functions.beta-admin]
 verify_jwt = false
+
+[auth.email.template.invite]
+subject = "Activate your MarineCast account"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "Reset your MarineCast password"
+content_path = "./supabase/templates/recovery.html"

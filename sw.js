@@ -1,10 +1,10 @@
-const RELEASE = '3.3.0';
-const CACHE = 'marine-iq-v3300';
-const INDEX = './index.html?v=3300';
-const RULES_SCRIPT = './marine-rules.js?v=3300';
-const RULES_DATA = './fishing-rules.json?v=3300';
+const RELEASE = '3.3.1';
+const CACHE = 'marine-iq-v3310';
+const INDEX = './index.html?v=3310';
+const RULES_SCRIPT = './marine-rules.js?v=3310';
+const RULES_DATA = './fishing-rules.json?v=3310';
 const SHELL = [INDEX, './marine-motion.js?v=309', './marine-tiles.js?v=309', './marine-mpa.js?v=300',
-  RULES_SCRIPT, RULES_DATA, './beta-photos.js?v=3300', './marine-catch.js?v=3300', './marine-data.js?v=3300',
+  RULES_SCRIPT, RULES_DATA, './beta-locked.html', './beta.css?v=3310', './marine-workspace.js?v=3310', './marine-sync.js?v=3310', './vendor/tweetnacl/nacl-fast.min.js', './beta-photos.js?v=3310', './marine-catch.js?v=3310', './marine-data.js?v=3310',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png', './vendor/leaflet/images/marker-icon-2x.png',
   './vendor/leaflet/images/marker-shadow.png', './vendor/leaflet/images/layers.png',
@@ -78,6 +78,10 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
     if (/\/beta-(auth|owner)\.html$/.test(url.pathname)) return;
+    if (url.pathname===new URL('./beta-locked.html',self.location.href).pathname) {
+      event.respondWith(fromShell('./beta-locked.html').then(response=>response||fetch(request)));
+      return;
+    }
     if ([appRoot, appIndex].includes(url.pathname) && url.searchParams.get('marinecast-release') === RELEASE) {
       event.respondWith(fromShell(INDEX).then(response => response || fetch(request)));
       return;
