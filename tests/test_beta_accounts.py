@@ -14,6 +14,12 @@ ORIGIN = "https://supabase.example.invalid"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/offline-check":
+            self.send_error(503)
+            return
+        super().do_GET()
+
     def log_message(self, *_):
         pass
 
@@ -248,15 +254,22 @@ class BetaAccountsTests(unittest.TestCase):
 
     def test_offline_workspace_and_expiration_and_suspension(self):
         page=self.page(mobile=True,worker=True)
+        page.add_init_script("""Object.defineProperty(navigator,'onLine',{
+            configurable:true,get:()=>sessionStorage.getItem('simulated-offline')!=='yes'
+        })""")
         page.goto(self.url+"beta-auth.html")
         self.login(page,"offline@example.invalid")
         self.unlock(page)
         page.wait_for_function("Boolean(navigator.serviceWorker.controller)",timeout=20000)
         self.add_log(page,"Offline private fish")
-        page.context.set_offline(True)
-        page.reload()
+        # Exercise an origin outage through the real service worker. WebKit's
+        # Playwright offline mode rejects navigation before the worker can run.
+        page.evaluate("sessionStorage.setItem('simulated-offline','yes')")
+        self.assertTrue(page.goto(self.url+"offline-check#log").ok)
         expect(page.locator("#logentries")).to_contain_text("Offline private fish")
-        self.add_log(page,"Added while offline")
+        page.locator("#logspecies").fill("Added while offline")
+        page.get_by_role("button",name="Save fishing log entry").click()
+        expect(page.locator("#logentries")).to_contain_text("Added while offline")
         page.evaluate("""() => {
           const key='marinecast-beta-session';
           const session=JSON.parse(sessionStorage.getItem(key));
@@ -265,7 +278,7 @@ class BetaAccountsTests(unittest.TestCase):
         }""")
         expect(page.get_by_role("heading",name="Private workspace locked")).to_be_visible()
         expect(page.get_by_text("Offline private fish")).to_have_count(0)
-        page.context.set_offline(False)
+        page.evaluate("sessionStorage.removeItem('simulated-offline')")
         page.goto(self.url+"beta-auth.html")
         self.login(page,"offline@example.invalid")
         self.unlock(page,new=False)

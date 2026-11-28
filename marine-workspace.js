@@ -87,7 +87,10 @@ window.MarineWorkspace = (() => {
     try {privateStore=open(ticket.id,decode(ticket.key));} catch {}
   }
   const guest = !isApp || (!session && !ticket);
+  let locking=false;
   function lock(reason,clearAuth=false) {
+    if(locking)return;
+    locking=true;
     if (isApp) document.documentElement.style.display='none';
     revoke();
     if (clearAuth) {
