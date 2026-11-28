@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.6
+
+- Place the external forecast comparison after all Map content and hide it in expanded map mode.
+- Verify the existing desktop and iPhone map loading paths and app update flow.
+
 ## 3.1.5
 
 - Improve desktop wind sampling, request order and cache reuse for expanded maps. Preserve the phone request budget.

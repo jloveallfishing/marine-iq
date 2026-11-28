@@ -1,10 +1,10 @@
-const RELEASE = '3.1.5';
-const CACHE = 'marine-iq-v3150';
-const INDEX = './index.html?v=3150';
-const RULES_SCRIPT = './marine-rules.js?v=3150';
-const RULES_DATA = './fishing-rules.json?v=3150';
+const RELEASE = '3.1.6';
+const CACHE = 'marine-iq-v3160';
+const INDEX = './index.html?v=3160';
+const RULES_SCRIPT = './marine-rules.js?v=3160';
+const RULES_DATA = './fishing-rules.json?v=3160';
 const SHELL = [INDEX, './marine-motion.js?v=309', './marine-tiles.js?v=309', './marine-mpa.js?v=300',
-  RULES_SCRIPT, RULES_DATA, './marine-catch.js?v=3150',
+  RULES_SCRIPT, RULES_DATA, './marine-catch.js?v=3160',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png', './vendor/leaflet/images/marker-icon-2x.png',
   './vendor/leaflet/images/marker-shadow.png', './vendor/leaflet/images/layers.png',
