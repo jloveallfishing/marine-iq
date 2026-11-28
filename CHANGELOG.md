@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0
+
+- Export a complete local backup, preview and merge current or legacy backups, and delete personal data from Settings.
+- Use stable record identifiers for fishing logs and custom locations.
+- Document secure staging, domain migration, and the proposed beta and Pro membership structure.
+
 ## 3.1.6
 
 - Place the external forecast comparison after all Map content and hide it in expanded map mode.

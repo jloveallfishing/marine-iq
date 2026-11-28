@@ -1,0 +1,346 @@
+window.MarineData = (() => {
+  const keys = {
+    locations:'marinecastCustomSpots', locationFavorites:'marineIQfavorites',
+    speciesFavorites:'marinecastFavoriteSpecies', log:'marinecastFishingLog',
+    draft:'marinecastCatchTrip', last:'marinecastLastSpot', recent:'marinecastRecentPlaces'
+  };
+  const journalKey = 'marinecastDataRestoreJournal';
+  const text = (v,max=1000) => typeof v==='string' && v.length<=max;
+  const id = v => typeof v==='string' && /^[a-zA-Z0-9][a-zA-Z0-9:_.-]{0,127}$/.test(v);
+  const date = v => typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+    Number.isFinite(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+  const coords = (lat,lon) => Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180;
+  const locationArray = v => Array.isArray(v)&&text(v[0],1000)&&coords(v[1],v[2]);
+  const obj = v => v!==null&&typeof v==='object'&&!Array.isArray(v);
+  const count = v => Number.isSafeInteger(v)&&v>=0;
+  const regions = ['','bay','delta','inland','north','mendocino','sf','central','south'];
+  const preferenceChecks = {
+    marinecastAppearance: v => ['dark','light'].includes(v),
+    marinecastRulesRegion: v => regions.includes(v),
+    marinecastHeatOpacity: v => typeof v==='string' && /^(?:[0-9]{1,2}|100)$/.test(v),
+    marinecastWindFlow: toggle,
+    marinecastCurrentFlow: toggle,
+    marinecastWindLabels: toggle,
+    marinecastWindHeat: v => {
+      try {
+        const map=JSON.parse(v);
+        return obj(map) && Object.entries(map).every(([k,value])=>['Wind','Wind heatmap'].includes(k)&&typeof value==='boolean');
+      } catch { return false; }
+    }
+  };
+  const personalKeys = [...Object.values(keys),...Object.keys(preferenceChecks)];
+  function toggle(v) { return v==='true'||v==='false'; }
+  function read(key,fallback) {
+    const raw=localStorage.getItem(key);
+    return raw===null?fallback:JSON.parse(raw);
+  }
+  const pointKey = (lat,lon) => lat+','+lon;
+  const arrayKey = row => pointKey(row[1],row[2]);
+  const presetId = row => 'preset:'+arrayKey(row);
+  function identifySpot(row) {
+    if (!id(row[4])) row[4]=crypto.randomUUID();
+    return row;
+  }
+  function identifyLog(row) {
+    if (!id(row.id)) row.id=id(row.tripId)?row.tripId:crypto.randomUUID();
+    return row;
+  }
+  function identifyLegacyLogs(rows) {
+    const used=new Set(rows.map(row=>row.id).filter(id));
+    for(const row of rows) {
+      if(id(row.id))continue;
+      if(id(row.tripId)){identifyLog(row);continue;}
+      let hash=0xcbf29ce484222325n;
+      for(const char of JSON.stringify(canonical(row))) {
+        hash=BigInt.asUintN(64,(hash^BigInt(char.codePointAt(0)))*0x100000001b3n);
+      }
+      const prefix='legacy-'+hash.toString(16);
+      let occurrence=1;
+      while(used.has(prefix+'-'+occurrence))occurrence++;
+      row.id=prefix+'-'+occurrence;
+      used.add(row.id);
+    }
+    return rows;
+  }
+  function validate(value,condition,message) {
+    if (!condition(value)) throw Error(message);
+    return value;
+  }
+  const catchesValid = v => Array.isArray(v)&&v.every(c=>obj(c)&&id(c.id)&&text(c.name,300)&&count(c.retained)&&count(c.released)&&
+    (c.groundfish===undefined||text(c.groundfish,300))&&(c.prohibited===undefined||typeof c.prohibited==='boolean')&&
+    (c.group===undefined||text(c.group,100))) && new Set(v.map(c=>c.id)).size===v.length;
+  const logValid = row => obj(row)&&date(row.date)&&text(row.location,1000)&&text(row.species,10000)&&count(row.count)&&
+    (row.id===undefined||id(row.id))&&(row.tripId===undefined||id(row.tripId))&&
+    (row.catches===undefined||(id(row.tripId)&&catchesValid(row.catches)&&
+      row.count===row.catches.reduce((total,c)=>total+c.retained+c.released,0)))&&['bait','notes','catchTime'].every(k=>row[k]===undefined||text(row[k],10000));
+  const draftValid = v => v===null||(obj(v)&&v.version===1&&id(v.id)&&['active','complete'].includes(v.state)&&
+    date(v.date)&&obj(v.location)&&text(v.location.name,1000)&&coords(v.location.latitude,v.location.longitude)&&
+    (v.location.suggested===undefined||regions.includes(v.location.suggested))&&regions.includes(v.region)&&
+    ['','shore','boat','dive'].includes(v.method)&&catchesValid(v.catches));
+
+  function statistics(entries) {
+    const species = new Map(), trips = new Set();
+    let fish=0;
+    for (const row of entries) {
+      fish+=row.count;
+      trips.add(row.date+'|'+row.location);
+      for (const c of row.catches||[{name:row.species,retained:row.count,released:0}]) {
+        const name=c.name.trim().toLowerCase();
+        species.set(name,(species.get(name)||0)+c.retained+c.released);
+      }
+    }
+    return {loggedEntries:entries.length,fishRecorded:fish,distinctDateAreas:trips.size,
+      topSpecies:[...species].sort((a,b)=>b[1]-a[1])[0]?.[0]??null};
+  }
+
+  // A journal is written before any changes. Recovery also runs before the app reads its state.
+  function recover() {
+    const raw=localStorage.getItem(journalKey);
+    if (!raw) return;
+    const previous=JSON.parse(raw);
+    for (const key of personalKeys) if(Object.hasOwn(previous,key)) localStorage.removeItem(key);
+    for (const key of personalKeys) if(Object.hasOwn(previous,key)&&previous[key]!==null)
+      localStorage.setItem(key,previous[key]);
+    localStorage.removeItem(journalKey);
+  }
+
+  function commit(patch) {
+    if(localStorage.getItem(journalKey))throw Error('Recovery pending.');
+    const previous={};
+    for (const [key,value] of Object.entries(patch)) {
+      const raw=localStorage.getItem(key);
+      if (raw===value) delete patch[key];
+      else previous[key]=raw;
+    }
+    if (!Object.keys(patch).length) return;
+    localStorage.setItem(journalKey,JSON.stringify(previous));
+    try {
+      for (const [key,value] of Object.entries(patch)) {
+        if(value===null)localStorage.removeItem(key);
+        else localStorage.setItem(key,value);
+      }
+      localStorage.removeItem(journalKey);
+    } catch (error) {
+      recover();
+      throw error;
+    }
+  }
+
+  function exportData(presets,release) {
+    const spots=read(keys.locations,[]).map(identifySpot);
+    const entries=identifyLegacyLogs(read(keys.log,[]));
+    // Persist locally generated IDs before handing out a backup.
+    if(spots.length) localStorage.setItem(keys.locations,JSON.stringify(spots));
+    if(entries.length) localStorage.setItem(keys.log,JSON.stringify(entries));
+    return {
+      format:'marinecast-backup',version:2,release,exportedAt:new Date().toISOString(),
+      locations:spots.map(([name,latitude,longitude,,id])=>({id,name,latitude,longitude})),
+      favorites:{
+        locations:read(keys.locationFavorites,[]).map(i=>i<presets.length?presetId(presets[i]):spots[i-presets.length]?.[4]).filter(Boolean),
+        species:read(keys.speciesFavorites,[])
+      },
+      entries,statistics:statistics(entries),activeTrip:read(keys.draft,null),
+      lastLocation:read(keys.last,null),recentPlaces:read(keys.recent,[]),
+      preferences:Object.fromEntries(Object.keys(preferenceChecks).map(key=>[key,localStorage.getItem(key)])
+        .filter(([key,value])=>value!==null&&preferenceChecks[key](value)))
+    };
+  }
+
+  function parse(data,presets) {
+    const invalidLog='Invalid fishing log.';
+    if(Array.isArray(data)) return {entries:validate(data,v=>v.every(logValid),invalidLog)};
+    if(!obj(data)) throw Error('Invalid backup file.');
+    const entries=validate(data.entries,v=>Array.isArray(v)&&v.every(logValid),invalidLog);
+    if(data.version===1) {
+      const spots=validate(data.custom,v=>Array.isArray(v)&&v.every(locationArray),'Invalid saved locations.');
+      const favorites=validate(data.fav,v=>Array.isArray(v)&&v.every(i=>count(i)&&i<presets.length+spots.length),'Invalid favorite locations.');
+      const locations=spots.map(row=>identifySpot([row[0],row[1],row[2],'']));
+      return {entries,locations,favoriteLocations:favorites.map(i=>i<presets.length?presetId(presets[i]):locations[i-presets.length][4])};
+    }
+    if(data.format!=='marinecast-backup'||data.version!==2) throw Error('Unsupported backup version.');
+    const locations=validate(data.locations,v=>Array.isArray(v)&&v.every(row=>obj(row)&&id(row.id)&&
+      text(row.name,1000)&&coords(row.latitude,row.longitude))&&new Set(v.map(row=>row.id)).size===v.length,'Invalid saved locations.')
+      .map(row=>[row.name,row.latitude,row.longitude,'',row.id]);
+    const validLocationIds=new Set([...presets.map(presetId),...locations.map(row=>row[4])]);
+    const favorites=validate(data.favorites,v=>obj(v)&&Array.isArray(v.locations)&&v.locations.every(key=>validLocationIds.has(key))&&
+      Array.isArray(v.species)&&v.species.every(id),'Invalid favorites.');
+    const preferences=validate(data.preferences,v=>obj(v)&&Object.entries(v).every(([key,value])=>Object.hasOwn(preferenceChecks,key)&&
+      typeof value==='string'&&preferenceChecks[key](value)),'Invalid preferences.');
+    return {entries,locations,favoriteLocations:favorites.locations,speciesFavorites:favorites.species,preferences,
+      activeTrip:validate(data.activeTrip,draftValid,'Invalid active trip.'),
+      lastLocation:validate(data.lastLocation,v=>v===null||locationArray(v),'Invalid selected location.'),
+      recentPlaces:validate(data.recentPlaces,v=>Array.isArray(v)&&v.every(locationArray),'Invalid recent places.')};
+  }
+
+  function canonical(value) {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (obj(value)) return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+    return value;
+  }
+  function merge(data,presets,{applyPreferences=false,replaceDraft=false}={}) {
+    const patch = {}, preview={logs:0,duplicateLogs:0,places:0,duplicatePlaces:0,favorites:0,species:0,
+      preferences:Object.keys(data.preferences||{}).length,draft:'No trip in backup',conflict:false};
+    const current=identifyLegacyLogs(read(keys.log,[]));
+    const identity=row=>row.tripId||row.id;
+    const fingerprint=({id,tripId,...row})=>JSON.stringify(canonical(row));
+    const ids=new Set(current.map(identity)), legacy=new Set(current.filter(row=>!row.tripId).map(fingerprint));
+    const added=[];
+    for(const row of data.entries) {
+      if((identity(row)&&ids.has(identity(row)))||(!identity(row)&&legacy.has(fingerprint(row)))) {
+        preview.duplicateLogs++; continue;
+      }
+      const item=identifyLegacyLogs([{...row}])[0];
+      ids.add(identity(item));
+      if(!item.tripId) legacy.add(fingerprint(item));
+      added.push(item);
+    }
+    if(data.entries.length) patch[keys.log]=JSON.stringify([...current,...added]);
+    preview.logs=added.length;
+
+    if(data.locations) {
+      const spots=read(keys.locations,[]).map(identifySpot), all=[...presets,...spots];
+      const existing=new Map(all.map((row,i)=>[arrayKey(row),i]));
+      const usedIds=new Map(spots.map((row,i)=>[row[4],presets.length+i]));
+      const indexById=new Map(presets.map((row,i)=>[presetId(row),i]));
+      for(const row of data.locations) {
+        let index=usedIds.get(row[4]) ?? existing.get(arrayKey(row));
+        if(index===undefined) {
+          index=all.length;
+          const copy=[...row];
+          usedIds.set(copy[4],index);
+          all.push(copy);spots.push(copy);existing.set(arrayKey(copy),index);
+          preview.places++;
+        } else preview.duplicatePlaces++;
+        indexById.set(row[4],index);
+      }
+      const favorites=read(keys.locationFavorites,[]);
+      const merged=[...new Set([...favorites,...data.favoriteLocations.map(key=>indexById.get(key))])];
+      preview.favorites=merged.length-new Set(favorites).size;
+      patch[keys.locations]=JSON.stringify(spots);
+      patch[keys.locationFavorites]=JSON.stringify(merged);
+      if(data.lastLocation&&!read(keys.last,null)) {
+        const index=existing.get(arrayKey(data.lastLocation));
+        if(index!==undefined)patch[keys.last]=JSON.stringify(all[index].slice(0,3));
+      }
+    }
+    if(data.speciesFavorites) {
+      const current=read(keys.speciesFavorites,[]), merged=[...new Set([...current,...data.speciesFavorites])];
+      preview.species=merged.length-new Set(current).size;
+      patch[keys.speciesFavorites]=JSON.stringify(merged);
+    }
+    if(data.recentPlaces?.length) {
+      const recent=new Map();
+      for(const row of [...read(keys.recent,[]),...data.recentPlaces]) {
+        if(!recent.has(arrayKey(row)))recent.set(arrayKey(row),row.slice(0,3));
+      }
+      patch[keys.recent]=JSON.stringify([...recent.values()].slice(0,8));
+    }
+    const localDraft=read(keys.draft,null);
+    if(data.activeTrip) {
+      if(ids.has(data.activeTrip.id))preview.draft='Trip already saved in the fishing log';
+      else if(localDraft&&JSON.stringify(canonical(localDraft))===JSON.stringify(canonical(data.activeTrip)))preview.draft='Trip already present';
+      else if(localDraft) {
+        preview.conflict=true;
+        preview.draft=replaceDraft?'Replace the current trip with the backup trip':'Keep the current trip';
+        if(replaceDraft)patch[keys.draft]=JSON.stringify(data.activeTrip);
+      } else {
+        preview.draft='Restore the backup trip';
+        patch[keys.draft]=JSON.stringify(data.activeTrip);
+      }
+    }
+    if(applyPreferences&&data.preferences)Object.assign(patch,data.preferences);
+    return {patch,preview};
+  }
+
+  function install({presets,release}) {
+    const el=id=>document.getElementById(id);
+    const input=el('restore'), pane=el('restore-preview'), message=el('backup-status');
+    const prefs=el('restore-preferences'), draft=el('restore-trip'), summary=el('restore-summary');
+    let incoming, reviewed, selection=0;
+    function reset() {
+      selection++;
+      input.value='';
+      incoming=reviewed=null;
+      pane.hidden=true;
+      prefs.checked=false;
+      draft.checked=false;
+    }
+    function show() {
+      const plan=merge(incoming,presets,{applyPreferences:prefs.checked,replaceDraft:draft.checked});
+      const p=plan.preview;
+      summary.textContent=[
+        p.logs+' fishing log entries to add · '+p.duplicateLogs+' already present or repeated',
+        p.places+' saved locations to add · '+p.duplicatePlaces+' already present or repeated',
+        p.favorites+' favorite locations · '+p.species+' favorite species to add',
+        p.preferences+' preferences in this backup'+(prefs.checked?' · apply to this device':''),
+        p.draft
+      ].join('\n');
+      el('restore-preferences-option').hidden=!p.preferences;
+      el('restore-trip-option').hidden=!p.conflict;
+      pane.hidden=false;
+      reviewed={preview:plan.preview,live:JSON.stringify(personalKeys.map(key=>localStorage.getItem(key)))};
+    }
+    el('backup').onclick=()=>{
+      try {
+        recover();
+        const data=exportData(presets,release);
+        const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+        const link=document.createElement('a');
+        link.href=url;link.download='marinecast-backup.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        message.textContent='Complete backup exported.';
+      } catch {message.textContent='Backup could not be exported. Existing data is still on this device.';}
+    };
+    input.onchange=async()=>{
+      const file=input.files[0];
+      reset();
+      message.textContent='';
+      if(!file)return;
+      const reading=selection;
+      try {
+        if(file.size>10_000_000)throw Error('Backup exceeds 10 MB.');
+        const body=await file.text();
+        if(reading!==selection)return;
+        incoming=parse(JSON.parse(body),presets);
+        show();
+      } catch(error) {
+        if(reading!==selection)return;
+        reset();message.textContent='Backup could not be read. '+error.message;
+      }
+    };
+    prefs.onchange=draft.onchange=show;
+    el('restore-cancel').onclick=()=>{reset();message.textContent='Restore canceled.';};
+    el('restore-apply').onclick=()=>{
+      try {
+        const plan=merge(incoming,presets,{applyPreferences:prefs.checked,replaceDraft:draft.checked});
+        // New IDs for legacy rows can vary before the first write. Compare the visible impact and live inputs.
+        const live=personalKeys.map(key=>localStorage.getItem(key));
+        if(JSON.stringify(live)!==reviewed.live||JSON.stringify(plan.preview)!==JSON.stringify(reviewed.preview)) {
+          show();
+          message.textContent='Local data changed. Review this updated preview before restoring.';
+          return;
+        }
+        commit(plan.patch);
+        location.replace(location.pathname+'?data-update=restored#backups');
+      } catch {
+        message.textContent='Restore could not be saved. Reload to finish any pending recovery before trying again.';
+      }
+    };
+    el('delete-local-data').onclick=()=>{
+      if(!confirm('Delete all MarineCast fishing logs, trips, saved places, favorites and settings from this browser? Export a backup first if you want to keep them.'))return;
+      try {
+        commit(Object.fromEntries(personalKeys.map(key=>[key,null])));
+        location.replace(location.pathname+'?data-update=deleted#backups');
+      } catch {message.textContent='Data could not be deleted. Export a backup and try again.';}
+    };
+    const result=new URL(location.href).searchParams.get('data-update');
+    if(result==='restored'||result==='deleted'){
+      message.textContent=result==='restored'?'Backup merged into this device.':'Personal data removed from this browser.';
+      history.replaceState(history.state,'',location.pathname+location.hash);
+    }
+  }
+
+  // A failed recovery should not prevent reading the rest of the app.
+  try {recover();} catch {}
+  return {install,identifySpot,identifyLog,identifyLegacyLogs};
+})();
