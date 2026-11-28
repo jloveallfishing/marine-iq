@@ -1440,7 +1440,12 @@ class MarineCastTests(unittest.TestCase):
             'marinecastCatchTrip','marinecastFavoriteSpecies'].every(key=>localStorage.getItem(key)===null)"""))
 
     def test_storage_quota_keeps_unsaved_log_in_recovery_backup(self):
-        page = self.page
+        context = self.context
+        if self.browser.browser_type.name != "webkit":
+            context = self.browser.new_context(viewport={"width":1280,"height":850}, service_workers="block")
+            self.addCleanup(context.close)
+        page = context.new_page()
+        page.route("https://**/*", self.mock_provider)
         page.goto(self.url+"#log")
         # Find the real per-origin quota from inside the browser, leaving less than one log entry free.
         with_quota = page.evaluate("""() => {
@@ -1477,7 +1482,7 @@ class MarineCastTests(unittest.TestCase):
         threading.Thread(target=second.serve_forever,daemon=True).start()
         self.addCleanup(second.server_close)
         self.addCleanup(second.shutdown)
-        other=self.context.new_page()
+        other=context.new_page()
         other.route("https://**/*",self.mock_provider)
         other.goto(f"http://127.0.0.1:{second.server_port}/#backups")
         other.locator("#restore").set_input_files(recovery.value.path())
@@ -1494,11 +1499,15 @@ class MarineCastTests(unittest.TestCase):
 
     def test_silent_storage_writes_are_detected_for_trip_favorites_and_preferences(self):
         page = self.page
+        page.add_init_script("""Object.defineProperty(navigator, 'geolocation', {value:{
+            getCurrentPosition(success) {success({coords:{latitude:38.12,longitude:-121.70}});}
+        }})""")
         page.goto(self.url+"#catch")
         page.evaluate("""() => {
             window.startStorageWrite=Storage.prototype.setItem;
             Storage.prototype.setItem=function(key,value){
-                if(['marinecastCatchTrip','marinecastFavoriteSpecies','marineIQfavorites','marinecastAppearance'].includes(key))return;
+                if(['marinecastCatchTrip','marinecastFavoriteSpecies','marineIQfavorites',
+                    'marinecastAppearance','marinecastCustomSpots'].includes(key))return;
                 return startStorageWrite.call(this,key,value);
             };
         }""")
@@ -1511,6 +1520,8 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#catch-status")).to_contain_text("Trip changes are in this tab")
         self.assertIsNone(page.evaluate("localStorage.getItem('marinecastCatchTrip')"))
         page.goto(self.url+"#overview")
+        page.get_by_role("button",name="Use my location",exact=True).click()
+        expect(page.locator("#gpsstatus")).to_contain_text("GPS location kept in this tab")
         page.get_by_role("button",name="Save favorite",exact=True).click()
         page.goto(self.url+"#rules")
         page.get_by_role("searchbox").fill("white sturgeon")
@@ -1523,12 +1534,14 @@ class MarineCastTests(unittest.TestCase):
         data=json.loads(Path(rescue.value.path()).read_text())
         self.assertEqual((data["activeTrip"]["catches"][0]["retained"],data["activeTrip"]["catches"][0]["released"]),(1,1))
         self.assertEqual(data["favorites"]["species"],["white-sturgeon"])
-        self.assertEqual(len(data["favorites"]["locations"]),1)
+        self.assertEqual(data["favorites"]["locations"],[data["locations"][0]["id"]])
+        self.assertEqual((data["locations"][0]["latitude"],data["locations"][0]["longitude"]),(38.12,-121.70))
         self.assertEqual(data["preferences"]["marinecastAppearance"],"light")
         page.evaluate("() => { Storage.prototype.setItem=window.startStorageWrite; }")
         page.get_by_role("button",name="Retry saving").click()
         expect(page.locator("#storage-warning")).to_be_hidden()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastCatchTrip)"),data["activeTrip"])
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastCustomSpots)[0][4]"),data["locations"][0]["id"])
 
     def test_retry_does_not_overwrite_a_concurrent_saved_log(self):
         page=self.page
