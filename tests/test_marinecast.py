@@ -230,6 +230,8 @@ class MarineCastTests(unittest.TestCase):
             json={"features":[{"properties":{"name":"Richmond Marina"}}]}))
         page.add_init_script("localStorage.setItem('marinecastLastSpot',JSON.stringify(['Richmond',37.928,-122.4]))")
         page.goto(self.url+"#locations")
+        # Keep the simulated drag within range of the mocked tide/current station in both engines.
+        page.evaluate("map.options.inertia=false; map.setView([37.928,-122.4],9,{animate:false})")
         page.get_by_role("button",name="Select Location",exact=True).click()
         reticle = page.locator("#locationCrosshair")
         expect(reticle).to_be_visible()
