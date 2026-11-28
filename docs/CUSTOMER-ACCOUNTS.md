@@ -40,10 +40,11 @@ audit](BETA-INFRASTRUCTURE.md#external-request-audit) gives the request inventor
 ## Owner workflow and integration gates
 
 - Configure invitation and recovery templates to open the approved
-  /beta-auth.html callback with type=invite or type=recovery and the Supabase
-  TokenHash. Set a fixed HTTPS callback and redirect allowlist in Supabase.
-  The app clears callback arguments from the address bar and verifies the
-  one-time hash. Enforce a minimum 12-character password in the Auth provider
+  HTTPS callback with a URL fragment such as
+  /beta-auth.html#type=invite&token_hash={{ .TokenHash }}. For recovery use
+  type=recovery in that fragment. Keep the token out of the URL query so it
+  stays out of hosting access logs. Set a fixed callback and redirect allowlist
+  in Supabase. The app clears the fragment and verifies the one-time hash. Enforce a minimum 12-character password in the Auth provider
   too. Exercise expired and replayed links with Mailpit before enabling email.
 - Apply the 3.2.2 and 3.3.0 migrations, provision the owner through controlled
   database access and enroll TOTP. Verify the database denies RPC requests from

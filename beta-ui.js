@@ -3,7 +3,7 @@
   const root = document.getElementById('content');
   const status = document.getElementById('status');
   const ownerPage = document.documentElement.dataset.betaPage === 'owner';
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(location.hash.slice(1));
   const flow = params.get('type');
   const token = params.get('token_hash');
   if (location.search || location.hash) history.replaceState(null,'',location.pathname);
