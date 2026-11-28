@@ -43,11 +43,11 @@ class Handler(SimpleHTTPRequestHandler):
         stale_worker = getattr(self.server, "stale_worker", False)
         stale_marker = getattr(self.server, "stale_marker", False) and route == "/release.json"
         if stale_marker or (stale_worker and self.path == "/sw.js") or (legacy and route in legacy_assets) or (stale_navigation and route == "/") or (
-            mixed and self.path == "/fishing-rules.json?v=3140"
+            mixed and self.path == "/fishing-rules.json?v=3150"
         ):
             file = ROOT / legacy_assets[route]
-            content = (file.read_bytes().replace(b"3.1.4", b"3.1.3")
-                       .replace(b"marine-iq-v3140", b"marine-iq-v3130").replace(b"v=3140", b"v=3130"))
+            content = (file.read_bytes().replace(b"3.1.5", b"3.1.4")
+                       .replace(b"marine-iq-v3150", b"marine-iq-v3140").replace(b"v=3150", b"v=3140"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -77,7 +77,8 @@ class MarineCastTests(unittest.TestCase):
         cls.addClassCleanup(cls.server.server_close)
         cls.addClassCleanup(cls.server.shutdown)
         engine = getattr(cls.playwright, os.environ.get("MARINECAST_BROWSER", "chromium"))
-        cls.browser = engine.launch(executable_path=os.environ.get("MARINECAST_BROWSER_PATH"))
+        cls.browser = engine.launch(executable_path=os.environ.get("MARINECAST_BROWSER_PATH"),
+                                    channel=os.environ.get("MARINECAST_BROWSER_CHANNEL") or None)
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
@@ -229,6 +230,8 @@ class MarineCastTests(unittest.TestCase):
             json={"features":[{"properties":{"name":"Richmond Marina"}}]}))
         page.add_init_script("localStorage.setItem('marinecastLastSpot',JSON.stringify(['Richmond',37.928,-122.4]))")
         page.goto(self.url+"#locations")
+        # Keep the simulated drag within range of the mocked tide/current station in both engines.
+        page.evaluate("map.options.inertia=false; map.setView([37.928,-122.4],9,{animate:false})")
         page.get_by_role("button",name="Select Location",exact=True).click()
         reticle = page.locator("#locationCrosshair")
         expect(reticle).to_be_visible()
@@ -486,7 +489,7 @@ class MarineCastTests(unittest.TestCase):
         page.route("https://**/*", self.mock_provider)
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
-        self.assertIn("Version 3.1.3", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Version 3.1.4", page.locator("#page-home > p").first.text_content())
         page.evaluate("""() => {
             window.openPageFixture = true;
             window.upgradeActivated = false;
@@ -501,8 +504,8 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3140', {cacheName: 'marine-iq-v3140'});
-                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.1.4')) {
+                const response = await caches.match('./index.html?v=3150', {cacheName: 'marine-iq-v3150'});
+                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.1.5')) {
                     return true;
                 }
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -510,15 +513,15 @@ class MarineCastTests(unittest.TestCase):
             return false;
         }"""))
         expect(page.locator("#updateNotice")).to_be_visible()
-        expect(page.locator("#updateNotice")).to_contain_text("3.1.4 is ready")
+        expect(page.locator("#updateNotice")).to_contain_text("3.1.5 is ready")
         self.assertTrue(page.evaluate("window.openPageFixture"))
-        self.assertIn("Version 3.1.3", page.locator("#page-home > p").first.text_content())
-        self.assertTrue(page.goto(self.url + "offline-check").ok)
         self.assertIn("Version 3.1.4", page.locator("#page-home > p").first.text_content())
+        self.assertTrue(page.goto(self.url + "offline-check").ok)
+        self.assertIn("Version 3.1.5", page.locator("#page-home > p").first.text_content())
         expect(page.locator("body")).to_have_class("light")
         self.server.stale_navigation = True
         page.goto(self.url)
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.5")
 
     def test_manual_update_applies_active_shell_at_permanent_url(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -536,9 +539,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_navigation = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateStatus")).to_contain_text("3.1.4 is ready", timeout=16000)
+        expect(page.locator("#updateStatus")).to_contain_text("3.1.5 is ready", timeout=16000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.5")
         expect(page).to_have_url(self.url + "#settings")
         for key, value in saved.items():
             self.assertEqual(page.evaluate("key => localStorage.getItem(key)", key), value)
@@ -671,7 +674,7 @@ class MarineCastTests(unittest.TestCase):
         expect(status).to_contain_text("The update could not be installed", timeout=16000)
         expect(page.locator("#updateNotice")).to_be_hidden()
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
         self.server.mixed_rules_release = False
         page.get_by_role("button", name="Check for Updates").click()
         expect(page.locator("#updateNotice")).to_be_visible(timeout=16000)
@@ -686,15 +689,15 @@ class MarineCastTests(unittest.TestCase):
         page.route("https://**/*", self.mock_provider)
         page.goto(self.url + "#settings")
         page.wait_for_function("navigator.serviceWorker.controller !== null")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
         self.server.legacy_shell = False
         self.server.stale_worker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.1.4 is ready", timeout=18000)
-        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.1.4')"))
+        expect(page.locator("#updateNotice")).to_contain_text("3.1.5 is ready", timeout=18000)
+        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.1.5')"))
         page.locator("#applyNoticeUpdate").click()
         expect(page).to_have_url(self.url + "#settings")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.5")
 
     def test_qualified_old_worker_updates_even_when_release_marker_is_stale(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -708,15 +711,15 @@ class MarineCastTests(unittest.TestCase):
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         page.evaluate("""async () => {
             localStorage.setItem('marinecastAppearance','light');
-            await navigator.serviceWorker.register('./sw.js?release=3.1.3', {updateViaCache:'none'});
+            await navigator.serviceWorker.register('./sw.js?release=3.1.4', {updateViaCache:'none'});
         }""")
-        page.wait_for_function("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.1.3')")
+        page.wait_for_function("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.1.4')")
         self.server.legacy_shell = False
         self.server.stale_marker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.1.4 is ready", timeout=18000)
+        expect(page.locator("#updateNotice")).to_contain_text("3.1.5 is ready", timeout=18000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.4")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.1.5")
         expect(page).to_have_url(self.url + "#settings")
         self.assertEqual(page.evaluate("localStorage.getItem('marinecastAppearance')"), "light")
 
@@ -741,7 +744,7 @@ class MarineCastTests(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 725})
         page.goto(self.url + "#feedback")
-        expect(page.locator(".beta-label")).to_have_text("Beta · 3.1.4")
+        expect(page.locator(".beta-label")).to_have_text("Beta · 3.1.5")
         action = page.get_by_role("link", name="Change location/date", exact=True)
         box = action.bounding_box()
         self.assertLessEqual(box["x"] + box["width"], 320)
@@ -750,7 +753,7 @@ class MarineCastTests(unittest.TestCase):
             page.get_by_role("button", name="Download report").click()
         path = download.value.path()
         self.assertEqual(json.loads(path.read_text()), {
-            "version": "3.1.4", "type": "Bug", "description": "The map was blank."
+            "version": "3.1.5", "type": "Bug", "description": "The map was blank."
         })
         self.assertFalse(self.requests)
         for route, heading in [
@@ -1199,18 +1202,18 @@ class MarineCastTests(unittest.TestCase):
         for width in (320,1280):
             page.set_viewport_size({"width":width,"height":850})
             page.goto(self.url+"#forecast")
+            expect(page.get_by_role("link",name="Open Windy.com")).to_have_count(0)
+            page.evaluate("location.hash='locations'")
             card = page.locator(".forecast-comparison")
             expect(card).to_be_visible()
-            expect(card.get_by_role("heading",name="Compare Weather Forecasts")).to_be_visible()
-            expect(card).to_contain_text("Check conditions using an independent weather source.")
+            expect(card.get_by_role("heading",name="Compare forecasts")).to_be_visible()
             expect(card).to_contain_text("External website. Not affiliated with MarineCast.")
-            self.assertTrue(card.evaluate("(el)=>el===el.parentElement.lastElementChild && el.getBoundingClientRect().right<=innerWidth"))
+            self.assertTrue(card.evaluate("(el)=>el.previousElementSibling.classList.contains('marine-controls') && el.getBoundingClientRect().right<=innerWidth"))
             expect(card.locator("iframe,img")).to_have_count(0)
             expect(card.locator(".feature-icon")).to_have_css("width","28px")
             expect(card.locator(".feature-icon")).to_have_css("height","28px")
             expect(card.locator(".feature-external-icon")).to_have_css("width","16px")
             expect(card.locator(".feature-external-icon")).to_have_css("height","16px")
-            self.assertTrue(card.evaluate("el=>el.querySelector('p').getBoundingClientRect().left > el.querySelector('svg').getBoundingClientRect().right"))
         page.locator("body").evaluate("(body)=>body.classList.add('light')")
         expect(card.get_by_role("link")).to_have_css("color","rgb(255, 255, 255)")
         self.assertEqual(outgoing,[])
@@ -1437,6 +1440,33 @@ class MarineCastTests(unittest.TestCase):
         expect(self.page.locator(".marine-heat")).to_have_css("visibility", "hidden")
         self.page.wait_for_function("()=>!(" + self.heat_has_color + ")()")
 
+    def test_expanded_desktop_wind_labels_cover_the_view(self):
+        context = self.browser.new_context(viewport={"width":1440,"height":900},
+                                           service_workers="block",reduced_motion="reduce")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.route("https://**/*",self.mock_provider)
+        page.goto(self.url)
+        page.locator("#day").fill(DAY)
+        page.evaluate("location.hash='locations'")
+        page.get_by_role("button",name="Expand",exact=True).click()
+        expect(page.locator("#marineMapShell")).to_have_class("expanded")
+        page.evaluate("map.setView([36.5,-122.1],9,{animate:false})")
+        page.wait_for_function("""() => {
+            const bounds = document.querySelector('#map').getBoundingClientRect();
+            const labels = [...document.querySelectorAll('.marine-wind-pin')].filter(pin=>{
+                const r=pin.getBoundingClientRect();
+                return getComputedStyle(pin).visibility==='visible' &&
+                    r.right>bounds.left && r.left<bounds.right && r.bottom>bounds.top && r.top<bounds.bottom;
+            });
+            const sectors=new Set(labels.map(pin=>{
+                const r=pin.getBoundingClientRect();
+                return Number(r.left>bounds.left+bounds.width/2)+2*Number(r.top>bounds.top+bounds.height/2);
+            }));
+            return labels.length>=12 && sectors.size===4;
+        }""")
+        expect(page.locator("#marineRefresh")).to_be_enabled()
+
     def test_tap_wind_cell_discloses_missing_fields_and_rejects_unsupported_points(self):
         self.published_geometry = True
         self.open_map()
@@ -1450,12 +1480,34 @@ class MarineCastTests(unittest.TestCase):
         self.set_hour(1)
         expect(popup).to_contain_text("Wind Unavailable")
         expect(popup).to_contain_text("Gust 25 MPH")
-        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.35)})")
-        expect(popup).to_contain_text("No fresh published grid forecast")
+        self.set_hour(2)
+        expect(popup).to_contain_text("No wind or gust was published for this forecast hour")
         self.set_hour(0)
+        page.evaluate("""() => {
+            const get = window.fetch;
+            window.fetch = async (...args) => {
+                if (String(args[0]).includes('/points/37.9280,-122.3500')) {
+                    await new Promise(resolve => setTimeout(resolve,350));
+                    return new Response('{}',{status:404});
+                }
+                return get(...args);
+            };
+        }""")
+        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.35)})")
+        expect(popup).to_contain_text("Checking NWS forecast for this point")
+        expect(popup).to_contain_text("NWS forecast unavailable at this point")
         page.evaluate("Date.now = () => performance.timeOrigin + performance.now() + 11 * 60000")
+        self.set_hour(0)
+        page.evaluate("""() => {
+            const get = window.fetch;
+            window.fetch = async (...args) => {
+                if (String(args[0]).includes('/gridpoints/')) return new Response('{}',{status:503});
+                return get(...args);
+            };
+        }""")
         page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.395)})")
-        expect(popup).to_contain_text("No fresh published grid forecast")
+        expect(popup).to_contain_text("Stale NWS forecast")
+        expect(popup).to_contain_text("Wind 12 MPH")
 
     def test_close_zoom_renders_supported_static_bearings_without_motion(self):
         page = self.page
@@ -1696,11 +1748,11 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3140');
+            const cache = await caches.open('marine-iq-v3150');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=309')) &&
-                Boolean(await cache.match('./marine-rules.js?v=3140')) &&
-                Boolean(await cache.match('./fishing-rules.json?v=3140'));
+                Boolean(await cache.match('./marine-rules.js?v=3150')) &&
+                Boolean(await cache.match('./fishing-rules.json?v=3150'));
         }"""))
         page.evaluate("localStorage.setItem('marinecastAppearance', 'light')")
         response = page.goto(self.url + "offline-check")
