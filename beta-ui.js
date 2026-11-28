@@ -3,9 +3,7 @@
   const root = document.getElementById('content');
   const status = document.getElementById('status');
   const ownerPage = document.documentElement.dataset.betaPage === 'owner';
-  const params = new URLSearchParams(location.hash.slice(1));
-  const flow = params.get('type');
-  const token = params.get('token_hash');
+  const initialFragment = location.hash;
   if (location.search || location.hash) history.replaceState(null,'',location.pathname);
   let theme;
   try { theme = localStorage.getItem('marinecastAppearance'); } catch {}
@@ -374,19 +372,32 @@
     }
   }
 
-  if (!ownerPage && token && ['invite','recovery'].includes(flow)) {
+  async function processLink(fragment) {
+    if (location.hash || location.search) history.replaceState(null,'',location.pathname);
+    const params = new URLSearchParams(fragment.slice(1));
+    const flow = params.get('type');
+    const token = params.get('token_hash');
+    if (ownerPage || !token || !['invite','recovery'].includes(flow)) {
+      await render();
+      return;
+    }
+    clear();
+    const current = generation;
     try {
       const session = checked(await auth.verifyOtp({token_hash:token,type:flow})).session;
+      if (current !== generation) return;
       if (!session?.user) throw new Error();
       passwordFlow = {userId:session.user.id,type:flow};
       sessionStorage.setItem(activationKey,JSON.stringify(passwordFlow));
       broadcast();
       passwordScreen();
     } catch {
-      signedOut();
+      if (current !== generation) return;
+      await render();
       message('This link is invalid or expired. Ask the owner for a new invitation or request recovery.',true);
     }
-  } else {
-    await render();
   }
+
+  window.addEventListener('hashchange',() => {void processLink(location.hash);});
+  await processLink(initialFragment);
 })();
