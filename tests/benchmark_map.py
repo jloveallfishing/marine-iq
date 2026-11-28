@@ -1,4 +1,4 @@
-"""Measure map overlays at an iPhone 13 viewport with 180 ms per NWS request."""
+"""Measure map overlays with 180 ms per NWS request at phone or expanded desktop size."""
 
 import json
 import os
@@ -14,6 +14,14 @@ def run():
     case.setUpClass()
     try:
         case.setUp()
+        desktop = os.environ.get("MARINECAST_BENCH_DESKTOP") == "1"
+        if desktop:
+            case.page.close()
+            context = case.browser.new_context(viewport={"width":1440,"height":900},
+                                               service_workers="block",reduced_motion="reduce")
+            case.addCleanup(context.close)
+            case.page = context.new_page()
+            case.page.route("https://**/*",case.mock_provider)
         case.show_tiles = True
         case.published_geometry = os.environ.get("MARINECAST_BENCH_CELL") == "1"
         case.page.add_init_script(suite.SLOW_PROVIDER)
@@ -43,16 +51,19 @@ def run():
                 const container = document.querySelector('#map');
                 const refresh = document.querySelector('#marineRefresh');
                 const started = performance.now();
-                let first = null, settled = null, pending = false;
+                let first = null, firstNew = null, settled = null, pending = false, visibleCount = 0;
+                const existing = new Set(container.querySelectorAll('.marine-pin'));
                 function frame(now) {
                     const bounds = container.getBoundingClientRect();
-                    const visible = [...container.querySelectorAll('.marine-pin')].some(pin => {
+                    const visible = [...container.querySelectorAll('.marine-pin')].filter(pin => {
                         if (getComputedStyle(pin).visibility === 'hidden') return false;
                         const box = pin.getBoundingClientRect();
                         return box.right > bounds.left && box.left < bounds.right &&
                                box.bottom > bounds.top && box.top < bounds.bottom;
                     });
-                    if (visible && first === null) first = Math.round(now - started);
+                    visibleCount = visible.length;
+                    if (firstNew === null && visible.some(pin=>!existing.has(pin))) firstNew = Math.round(now - started);
+                    if (visibleCount && first === null) first = Math.round(now - started);
                     if (refresh.disabled) pending = true;
                     if (pending && !refresh.disabled && settled === null) settled = Math.round(now - started);
                 }
@@ -62,9 +73,9 @@ def run():
                     function poll(now) {
                         frame(now);
                         if (first !== null && (settled !== null || (!pending && now - started > 375))) {
-                            resolve({first_visible_ms: first, request_cycle_ms: settled});
+                            resolve({first_visible_ms: first, request_cycle_ms: settled, first_new_label_ms: firstNew, visible_labels: visibleCount});
                         } else if (now - started > 20000) {
-                            resolve({first_visible_ms: first, request_cycle_ms: settled});
+                            resolve({first_visible_ms: first, request_cycle_ms: settled, first_new_label_ms: firstNew, visible_labels: visibleCount});
                         } else requestAnimationFrame(poll);
                     }
                     requestAnimationFrame(poll);
@@ -76,6 +87,11 @@ def run():
             )
             result["date_format_calls"] = case.page.evaluate("window.datePartsCalls") - format_calls
             return result
+
+        if desktop:
+            case.page.get_by_role("button",name="Expand",exact=True).click()
+            case.page.wait_for_timeout(450)
+            case.page.wait_for_function("!document.querySelector('#marineRefresh').disabled")
 
         if case.published_geometry:
             print(json.dumps({

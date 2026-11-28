@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.5
+
+- Improve desktop wind sampling, request order and cache reuse for expanded maps. Preserve the phone request budget.
+- Distinguish forecast lookup, stale cache, provider errors and missing hours in map popups.
+- Move the link-only external forecast comparison below the Map controls.
+
 ## 3.1.4
 
 - Size the Forecast comparison icons independently from full-width charts and align the text beside the weather icon.
