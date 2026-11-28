@@ -93,7 +93,8 @@ window.MarineWorkspace = (() => {
     locking=true;
     if (isApp) document.documentElement.style.display='none';
     revoke();
-    if (clearAuth) {
+    const expiry=readSession()?.expires_at;
+    if (clearAuth || (Number.isFinite(expiry) && expiry*1000<=Date.now())) {
       try {sessionStorage.removeItem(authKey);sessionStorage.removeItem(flowKey);} catch {}
     }
     if (isApp) location.replace(navigator.onLine?'./beta-auth.html?workspace='+encodeURIComponent(reason):'./beta-locked.html');

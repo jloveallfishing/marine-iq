@@ -278,6 +278,7 @@ class BetaAccountsTests(unittest.TestCase):
         }""")
         expect(page.get_by_role("heading",name="Private workspace locked")).to_be_visible()
         expect(page.get_by_text("Offline private fish")).to_have_count(0)
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('marinecast-beta-session')"))
         page.evaluate("sessionStorage.removeItem('simulated-offline')")
         page.goto(self.url+"beta-auth.html")
         self.login(page,"offline@example.invalid")
