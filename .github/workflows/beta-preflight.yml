@@ -23,7 +23,7 @@ jobs:
             if docker exec marinecast-policy-tests pg_isready -h localhost -U postgres; then break; fi
             sleep 1
           done
-          cat supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/policies.sql supabase/tests/dashboard.sql |
+          cat supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/policies.sql supabase/tests/dashboard.sql supabase/tests/sync.sql |
             docker exec -i marinecast-policy-tests psql -U postgres -v ON_ERROR_STOP=1
       - name: Stage public beta assets
         run: python scripts/build_public.py beta dist/beta

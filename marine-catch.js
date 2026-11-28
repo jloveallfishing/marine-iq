@@ -429,7 +429,8 @@ window.MarineCatch = (() => {
       if(event.detail.includes(storageKey)||event.detail.includes('marinecastFishingLog'))
         status.textContent = 'Pending trip data saved.';
     });
-    window.addEventListener('storage',event=>{
+    window.addEventListener('storage',rawEvent=>{
+      const event=MarineWorkspace.change(rawEvent);
       if (event.key==='marinecastFishingLog' && (!panel.hidden || !home.hidden)) render();
       if (event.key!==storageKey || MarineData.hasPending(storageKey)) return;
       try { trip = JSON.parse(event.newValue); stored = event.newValue; } catch { return; }

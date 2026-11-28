@@ -7,7 +7,7 @@ update marinecast_private.accounts set is_owner=true where user_id='00000000-000
 
 set local role authenticated;
 set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","aal":"aal2"}';
-insert into public.fishing_backups(backup) values ('{"format":"marinecast-backup","version":2,"activeTrip":{"retained":2}}');
+select public.beta_save_backup(0, '{"format":"marinecast-backup","version":2,"activeTrip":{"retained":2}}');
 do $$ begin
   if (select count(*) from public.fishing_backups)<>1 then raise exception 'Account cannot read its backup'; end if;
   begin perform public.beta_owner_audit(); raise exception 'AAL2 member granted admin'; exception when insufficient_privilege then null; end;
@@ -16,10 +16,10 @@ end $$;
 set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000003","aal":"aal1"}';
 do $$ begin
   if exists(select from public.fishing_backups) then raise exception 'Cross-account read'; end if;
-  update public.fishing_backups set backup='{"format":"marinecast-backup","version":2}';
-  if found then raise exception 'Cross-account update'; end if;
+  if public.beta_save_backup(1,'{"format":"marinecast-backup","version":2}') is not null
+  then raise exception 'Cross-account update'; end if;
   begin
-    insert into public.fishing_backups values ('00000000-0000-4000-8000-000000000002','{"format":"marinecast-backup","version":2}');
+    insert into public.fishing_backups(user_id,backup) values ('00000000-0000-4000-8000-000000000002','{"format":"marinecast-backup","version":2}');
     raise exception 'Cross-account write';
   exception when insufficient_privilege then null; end;
   begin

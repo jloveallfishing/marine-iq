@@ -1,5 +1,6 @@
 # MarineCast 3.3.0 customer accounts
 
+For 3.3.1 account isolation, sync and activation, see [private account storage](PRIVATE-ACCOUNT-STORAGE.md).
 The customer page is linked from More. The separate owner page requires an active
 owner record and a verified AAL2 Supabase session. The interface never receives
 or uses a service-role key. The repository version of beta-config.json is empty.

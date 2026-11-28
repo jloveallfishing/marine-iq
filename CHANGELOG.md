@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.1
+
+- Keep anonymous records separate from encrypted account workspaces. Unlock with a device passphrase, including brief offline use after a recent verified session.
+- Add opt-in Supabase synchronization with revision checks, explicit conflict resolution, upload retry and separate recovery exports.
+- Lock private records on sign-out, account change, expiration or detected suspension. Preserve backup previews, Catch Tracker, the owner dashboard and photo management.
+- Add a synthetic beta integration runbook and local Supabase/Mailpit test harness.
+
 ## 3.3.0
 
 - Add invite-only customer sign-in, password setup and recovery, membership status, logout and account switching.

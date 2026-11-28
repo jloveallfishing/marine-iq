@@ -19,7 +19,10 @@ window.MarineBeta = (() => {
       auth:{storage:sessionStorage, storageKey, detectSessionInUrl:false}
     })};
   }
-  const connect = () => connection ??= configure();
+  const connect = () => connection ??= configure().then(value=>{
+    if(!value)connection=null;
+    return value;
+  },error=>{connection=null;throw error;});
   const hasSession = () => {
     try { return Boolean(sessionStorage.getItem(storageKey)); } catch { return false; }
   };

@@ -33,9 +33,9 @@ class BetaAccountsTests(unittest.TestCase):
                                     channel=os.getenv("MARINECAST_BROWSER_CHANNEL") or None)
         cls.addClassCleanup(cls.browser.close)
 
-    def page(self, mobile=False, dark=False):
+    def page(self, mobile=False, dark=False, worker=False):
         layout = self.playwright.devices["iPhone 13"] if mobile else {"viewport":{"width":1365,"height":900}}
-        context = self.browser.new_context(**layout, color_scheme="dark" if dark else "light", service_workers="block")
+        context = self.browser.new_context(**layout, color_scheme="dark" if dark else "light", service_workers="allow" if worker else "block")
         self.addCleanup(context.close)
         page = context.new_page()
         page.route("https://**/*", lambda route: route.abort())
@@ -59,6 +59,16 @@ class BetaAccountsTests(unittest.TestCase):
         page.get_by_label("Email address",exact=True).first.fill(email)
         page.get_by_label("Password",exact=True).fill("synthetic-password")
         signin.click()
+
+    def unlock(self,page,new=True):
+        phrase = "synthetic-vault-passphrase"
+        if new:
+            page.get_by_label("Choose a workspace passphrase").fill(phrase)
+            page.get_by_label("Confirm workspace passphrase").fill(phrase)
+        else:
+            page.get_by_label("Workspace passphrase",exact=True).fill(phrase)
+        page.get_by_role("button",name="Create private workspace" if new else "Unlock private workspace").click()
+        expect(page).to_have_url(self.url+"#overview")
 
     def test_mobile_account_switch_and_recovery(self):
         page = self.page(mobile=True,dark=True)
@@ -163,6 +173,7 @@ class BetaAccountsTests(unittest.TestCase):
         page.goto(self.url+"beta-auth.html")
         self.login(page,"tester@example.invalid")
         expect(page.get_by_text("Active beta tester")).to_be_visible()
+        self.unlock(page)
         page.goto(self.url+"#rules")
         page.get_by_role("searchbox").fill("rockfish")
         published = page.get_by_role("button",name="Enlarge Blue rockfish · Updated photo")
@@ -177,6 +188,179 @@ class BetaAccountsTests(unittest.TestCase):
         expect(page.get_by_role("dialog")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_text("Synthetic photographer",exact=True)).to_be_visible()
         page.evaluate("localStorage.setItem('marinecast-beta-session-change','test'); window.dispatchEvent(new StorageEvent('storage',{key:'marinecast-beta-session-change'}));")
+        expect(page).to_have_url(self.url+"beta-auth.html")
+        page.goto(self.url+"#rules")
         expect(published).to_have_count(0)
-        expect(page.get_by_role("dialog")).to_be_hidden()
+        page.locator("[data-species=rockfish] summary").first.click()
         expect(page.get_by_role("button",name="Enlarge Blue rockfish photo",exact=True)).to_be_visible()
+
+    def add_log(self,page,species):
+        page.goto(self.url+"#log")
+        page.locator("#logspecies").fill(species)
+        page.get_by_role("button",name="Save fishing log entry").click()
+        expect(page.locator("#logentries")).to_contain_text(species)
+
+    def test_private_workspace_switch_and_explicit_guest_import(self):
+        page=self.page(mobile=True)
+        page.goto(self.url+"#log")
+        self.add_log(page,"Guest-only fish")
+        original=page.evaluate("localStorage.getItem('marinecastFishingLog')")
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"first@example.invalid")
+        self.unlock(page)
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).not_to_contain_text("Guest-only fish")
+        self.add_log(page,"First account fish")
+        page.goto(self.url+"#backups")
+        page.get_by_role("button",name="Review anonymous records for import").click()
+        expect(page.locator("#restore-summary")).to_contain_text("1 fishing log entries to add")
+        page.get_by_role("button",name="Cancel restore").click()
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).not_to_contain_text("Guest-only fish")
+        page.goto(self.url+"#backups")
+        page.get_by_role("button",name="Review anonymous records for import").click()
+        page.get_by_role("button",name="Restore backup",exact=True).click()
+        expect(page.locator("#backup-status")).to_contain_text("Backup merged")
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).to_contain_text("Guest-only fish")
+        self.assertEqual(page.evaluate("localStorage.getItem('marinecastFishingLog')"),original)
+        encrypted=page.evaluate("localStorage.getItem('marinecast-private:first@example.invalid:marinecastFishingLog')")
+        self.assertTrue(encrypted)
+        self.assertNotIn("First account fish",encrypted)
+        page.goto(self.url+"beta-auth.html")
+        page.get_by_role("button",name="Switch account").click()
+        self.login(page,"second@example.invalid")
+        self.unlock(page)
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).not_to_contain_text("First account fish")
+        expect(page.locator("#logentries")).not_to_contain_text("Guest-only fish")
+        self.add_log(page,"Second account fish")
+        page.goto(self.url+"beta-auth.html")
+        page.get_by_role("button",name="Switch account").click()
+        self.login(page,"first@example.invalid")
+        page.get_by_label("Workspace passphrase",exact=True).fill("incorrect-synthetic-passphrase")
+        page.get_by_role("button",name="Unlock private workspace").click()
+        expect(page.get_by_role("status")).to_contain_text("could not unlock")
+        self.unlock(page,new=False)
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).to_contain_text("First account fish")
+        expect(page.locator("#logentries")).not_to_contain_text("Second account fish")
+
+    def test_offline_workspace_and_expiration_and_suspension(self):
+        page=self.page(mobile=True,worker=True)
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"offline@example.invalid")
+        self.unlock(page)
+        page.wait_for_function("Boolean(navigator.serviceWorker.controller)",timeout=20000)
+        self.add_log(page,"Offline private fish")
+        page.context.set_offline(True)
+        page.reload()
+        expect(page.locator("#logentries")).to_contain_text("Offline private fish")
+        self.add_log(page,"Added while offline")
+        page.evaluate("""() => {
+          const key='marinecast-beta-session';
+          const session=JSON.parse(sessionStorage.getItem(key));
+          session.expires_at=Math.floor(Date.now()/1000)-1;
+          sessionStorage.setItem(key,JSON.stringify(session));
+        }""")
+        expect(page.get_by_role("heading",name="Private workspace locked")).to_be_visible()
+        expect(page.get_by_text("Offline private fish")).to_have_count(0)
+        page.context.set_offline(False)
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"offline@example.invalid")
+        self.unlock(page,new=False)
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).to_contain_text("Added while offline")
+        page.evaluate("sessionStorage.setItem('test-suspended','yes');window.dispatchEvent(new Event('online'))")
+        expect(page.get_by_role("status")).to_contain_text("suspended",timeout=10000)
+        expect(page.get_by_text("Added while offline")).to_have_count(0)
+
+    def test_revision_conflict_and_interrupted_sync(self):
+        page=self.page()
+        remote={}
+        state={"disconnect":False}
+        def service(action,account,args):
+            row=remote.get(account)
+            if action=="read":
+                return row
+            if (row["revision"] if row else 0)!=args["expected_revision"]:
+                return None
+            new={"revision":args["expected_revision"]+1,"backup":args["snapshot"]}
+            remote[account]=new
+            if state["disconnect"]:
+                state["disconnect"]=False
+                raise RuntimeError("Simulated connection interruption after commit")
+            return new["revision"]
+        page.expose_function("syntheticBackup",service)
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"sync@example.invalid")
+        self.unlock(page)
+        self.add_log(page,"Base fish")
+        page.goto(self.url+"#backups")
+        page.get_by_role("button",name="Enable cloud sync").click()
+        expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=10000)
+        account="sync@example.invalid"
+        self.assertEqual(remote[account]["revision"],1)
+        remote[account]["backup"]["entries"][0]["species"]="Other device fish"
+        remote[account]["revision"]=2
+        self.add_log(page,"Local-only fish")
+        page.goto(self.url+"#backups")
+        expect(page.locator("#sync-status")).to_contain_text("needs your review",timeout=10000)
+        self.assertEqual(remote[account]["backup"]["entries"][0]["species"],"Other device fish")
+        expect(page.get_by_role("button",name="Export cloud copy")).to_be_visible()
+        page.get_by_role("button",name="Keep this device").click()
+        expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=10000)
+        self.assertEqual(remote[account]["revision"],3)
+        state["disconnect"]=True
+        self.add_log(page,"Interrupted upload fish")
+        page.goto(self.url+"#backups")
+        expect(page.locator("#sync-status")).to_contain_text("pending or unavailable",timeout=10000)
+        page.get_by_role("button",name="Sync now").click()
+        expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=10000)
+        self.assertEqual(remote[account]["revision"],4)
+        self.assertEqual(len(remote[account]["backup"]["entries"]),3)
+
+    def test_cloud_restore_preserves_active_trip_and_device_removal_keeps_backup(self):
+        page=self.page(mobile=True)
+        active_trip={
+            "version":1,"id":"trip-example","state":"active","date":"2026-11-28",
+            "location":{"name":"Synthetic Cove","latitude":37.5,"longitude":-122.4},
+            "region":"bay","method":"shore",
+            "catches":[{"id":"lingcod","name":"Lingcod","retained":2,"released":1}]
+        }
+        backup={
+            "format":"marinecast-backup","version":2,"release":"3.3.1",
+            "locations":[{"id":"fixture-cove","name":"Synthetic Cove","latitude":37.5,"longitude":-122.4}],
+            "favorites":{"locations":["fixture-cove"],"species":["lingcod"]},
+            "entries":[],"activeTrip":active_trip,"lastLocation":["Synthetic Cove",37.5,-122.4],
+            "recentPlaces":[],"preferences":{"marinecastAppearance":"light"}
+        }
+        def service(action,account,args):
+            if action=="save":
+                raise AssertionError("Restoring and removing the device copy should never overwrite the cloud")
+            return {"revision":8,"backup":backup}
+        page.expose_function("syntheticBackup",service)
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"restore@example.invalid")
+        self.unlock(page)
+        page.goto(self.url+"#backups")
+        page.get_by_role("button",name="Enable cloud sync").click()
+        expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=12000)
+        current=page.evaluate("""() => ({
+          trip:JSON.parse(MarineData.getValue('marinecastCatchTrip')),
+          places:JSON.parse(MarineData.getValue('marinecastCustomSpots')),
+          favorites:JSON.parse(MarineData.getValue('marinecastFavoriteSpecies')),
+          theme:MarineData.getValue('marinecastAppearance')
+        })""")
+        self.assertEqual(current["trip"],active_trip)
+        self.assertEqual(current["places"][0][:3],["Synthetic Cove",37.5,-122.4])
+        self.assertEqual(current["favorites"],["lingcod"])
+        self.assertEqual(current["theme"],"light")
+        page.get_by_text("Delete personal data",exact=True).click()
+        page.locator("#delete-local-data").click()
+        expect(page.locator("#backup-status")).to_contain_text("Personal data removed")
+        self.assertIsNone(page.evaluate("MarineData.getValue('marinecastCatchTrip')"))
+        expect(page.get_by_role("button",name="Enable cloud sync")).to_be_visible()
+        page.get_by_role("button",name="Enable cloud sync").click()
+        expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=12000)
+        self.assertEqual(page.evaluate("JSON.parse(MarineData.getValue('marinecastCatchTrip'))"),active_trip)

@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 index.html release.json manifest.webmanifest icon-192.png icon-512.png
 brand.jpg brand-light.jpg sw.js marine-motion.js marine-tiles.js marine-mpa.js
-beta-auth.html beta-owner.html beta-client.js beta-ui.js beta-photos.js beta.css beta-config.json
-marine-rules.js marine-catch.js marine-data.js fishing-rules.json mpa-boundaries.geojson
+beta-auth.html beta-owner.html beta-locked.html beta-client.js beta-ui.js beta-photos.js beta.css beta-config.json
+marine-workspace.js marine-sync.js marine-rules.js marine-catch.js marine-data.js fishing-rules.json mpa-boundaries.geojson
 """.split()
 
 
