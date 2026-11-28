@@ -1,5 +1,6 @@
 """Browser tests with an in-process synthetic Supabase client."""
 import functools
+import json
 import os
 from pathlib import Path
 import threading
@@ -15,10 +16,26 @@ ORIGIN = "https://supabase.example.invalid"
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/offline-check":
+        route = self.path.split("?",1)[0]
+        if route == "/offline-check":
             self.send_error(503)
             return
-        super().do_GET()
+        if route == "/beta-config.json":
+            body = json.dumps({"url":ORIGIN,"publicKey":"sb_publishable_synthetic",
+                               "recoveryEnabled":True,"invitationsEnabled":True}).encode()
+            media = "application/json"
+        elif route == "/vendor/supabase/supabase.js":
+            body,media=MOCK.read_bytes(),"text/javascript"
+        else:
+            super().do_GET()
+            return
+        # Serve replacement bytes at the origin so a service-worker-controlled
+        # page gets the same fixtures even when its subrequests bypass routing.
+        self.send_response(200)
+        self.send_header("Content-Type",media)
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *_):
         pass
@@ -46,10 +63,6 @@ class BetaAccountsTests(unittest.TestCase):
         page = context.new_page()
         page.route("https://**/*", lambda route: route.abort())
         page.route(f"{ORIGIN}/**", lambda route: route.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"/>', content_type="image/svg+xml"))
-        page.route("**/vendor/supabase/supabase.js", lambda route: route.fulfill(path=MOCK, content_type="text/javascript"))
-        page.route("**/beta-config.json", lambda route: route.fulfill(json={
-            "url":ORIGIN,"publicKey":"sb_publishable_synthetic","recoveryEnabled":True,"invitationsEnabled":True
-        }))
         page.on("dialog", lambda dialog: dialog.accept())
         return page
 
