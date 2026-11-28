@@ -3,7 +3,7 @@ create role anon;
 create role authenticated;
 create schema auth;
 create schema storage;
-create table auth.users (id uuid primary key);
+create table auth.users (id uuid primary key, email text, invited_at timestamptz, confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as
 $$ select (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
 create function auth.jwt() returns jsonb language sql stable as

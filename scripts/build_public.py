@@ -1,5 +1,8 @@
 """Stage only public files from the checked-out release."""
 import argparse
+import json
+import os
+from urllib.parse import urlsplit
 from pathlib import Path
 import shutil
 
@@ -7,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 index.html release.json manifest.webmanifest icon-192.png icon-512.png
 brand.jpg brand-light.jpg sw.js marine-motion.js marine-tiles.js marine-mpa.js
+beta-auth.html beta-owner.html beta-client.js beta-ui.js beta-photos.js beta.css beta-config.json
 marine-rules.js marine-catch.js marine-data.js fishing-rules.json mpa-boundaries.geojson
 """.split()
 
@@ -20,6 +24,17 @@ def build(destination, target):
     for name in ("vendor", "assets"):
         shutil.copytree(ROOT / name, destination / name)
     if target != "development":
+        url = os.environ.get("MARINECAST_SUPABASE_URL", "")
+        key = os.environ.get("MARINECAST_SUPABASE_PUBLIC_KEY", "")
+        if url or key:
+            host = urlsplit(url)
+            if (host.scheme != "https" or not host.hostname or host.username or host.path not in ("", "/")
+                    or host.query or host.fragment or not key.startswith("sb_publishable_")):
+                raise ValueError("Supply an HTTPS Supabase origin and a publishable key.")
+            config = {"url": url, "publicKey": key,
+                      "recoveryEnabled": os.environ.get("MARINECAST_RECOVERY_ENABLED") == "1",
+                      "invitationsEnabled": os.environ.get("MARINECAST_INVITATIONS_ENABLED") == "1"}
+            (destination / "beta-config.json").write_text(json.dumps(config) + "\n")
         shutil.copyfile(ROOT / "infrastructure/cloudflare/_headers", destination / "_headers")
 
 

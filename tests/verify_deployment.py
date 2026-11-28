@@ -11,16 +11,18 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = (
     ("index.html", ""),
-    ("index.html", "index.html?v=3220"),
+    ("index.html", "index.html?v=3300"),
     ("sw.js", "sw.js"),
     ("release.json", "release.json"),
+    *((name, name) for name in ("beta-auth.html", "beta-owner.html", "beta-ui.js", "beta-client.js",
+                               "beta-config.json", "beta.css", "beta-photos.js", "vendor/supabase/supabase.js")),
     ("marine-motion.js", "marine-motion.js?v=309"),
     ("marine-tiles.js", "marine-tiles.js?v=309"),
     ("marine-mpa.js", "marine-mpa.js?v=300"),
-    ("marine-data.js", "marine-data.js?v=3220"),
-    ("marine-catch.js", "marine-catch.js?v=3220"),
-    ("marine-rules.js", "marine-rules.js?v=3220"),
-    ("fishing-rules.json", "fishing-rules.json?v=3220"),
+    ("marine-data.js", "marine-data.js?v=3300"),
+    ("marine-catch.js", "marine-catch.js?v=3300"),
+    ("marine-rules.js", "marine-rules.js?v=3300"),
+    ("fishing-rules.json", "fishing-rules.json?v=3300"),
     *((path.relative_to(ROOT).as_posix(), path.relative_to(ROOT).as_posix())
       for path in sorted((ROOT / "assets/rules").glob("*.jpg"))),
     ("mpa-boundaries.geojson", "mpa-boundaries.geojson?v=28"),
@@ -86,7 +88,7 @@ def main():
     ])
     # Existing installed clients may be registered at the previous worker URL.
     major, minor, patch = map(int, release.split("."))
-    previous = f"{major}.{minor}.{patch - 1}" if patch else {"3.1.0": "3.0.11", "3.2.0": "3.1.6"}.get(release)
+    previous = f"{major}.{minor}.{patch - 1}" if patch else {"3.1.0": "3.0.11", "3.2.0": "3.1.6", "3.3.0": "3.2.2"}.get(release)
     if previous:
         expected.append(("sw.js?" + urlencode({"release": previous}), (ROOT / "sw.js").read_bytes()))
     deadline = time.monotonic() + 540

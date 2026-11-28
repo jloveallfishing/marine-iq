@@ -1,5 +1,5 @@
 window.MarineRules = (() => {
-  const release = '3.2.2';
+  const release = '3.3.0';
   const fields = {
     minimum: 'Minimum size', maximum: 'Maximum size', bag: 'Daily bag limit',
     possession: 'Possession limit', season: 'Season', depth: 'Depth restrictions',
@@ -48,6 +48,18 @@ window.MarineRules = (() => {
     const details = node('details', '', 'rule-group');
     details.append(node('summary',label),...children);
     return details;
+  }
+
+  let managedPhotos = new Map();
+  function setManagedPhotos(entries) {
+    if (!managedPhotos.size && !entries.length) return;
+    managedPhotos = new Map(entries);
+    if (photoViewer.open) photoViewer.close();
+    window.dispatchEvent(new Event('marinecast-managed-photos'));
+  }
+  function managedPhoto(name, tip, inline = false) {
+    const asset = managedPhotos.get(name.toLowerCase());
+    return asset ? photo({...asset,label:name+' · Updated'},name,tip,inline) : '';
   }
 
   function photoCredit(asset, tag, compact = false) {
@@ -184,6 +196,11 @@ window.MarineRules = (() => {
       if (fish.favorite) title.append(favoriteButton(fish.favorite,fish.name,context.favorites,true));
       const media = node('td');
       for (const item of fish.images || [fish.image]) media.append(photo(item,fish.name,data.identification[fish.name]));
+      const namedSpecies = {
+        'Vermilion and sunset rockfish':['Vermilion rockfish','Sunset rockfish'],
+        'Kelp and rock greenlings':['Kelp greenling','Rock greenling']
+      };
+      for (const name of namedSpecies[fish.name] || [fish.name]) media.append(managedPhoto(name,data.identification[fish.name]));
       row.append(title,media,node('td',value));
       body.append(row);
     }
@@ -195,6 +212,7 @@ window.MarineRules = (() => {
     for (const fish of info.prohibited) {
       const item = node('div');
       item.append(node('b',fish.name),photo(fish.image,fish.name,data.identification[fish.name]));
+      item.append(managedPhoto(fish.name,data.identification[fish.name]));
       grid.append(item);
     }
     prohibited.append(grid);
@@ -239,7 +257,7 @@ window.MarineRules = (() => {
 
   let snapshotRequest;
   function loadSnapshot() {
-    snapshotRequest ??= fetch('./fishing-rules.json?v=3220').then(response => {
+    snapshotRequest ??= fetch('./fishing-rules.json?v=3300').then(response => {
       if (!response.ok) throw Error('Rules download failed');
       return response.json();
     }).then(snapshot => {
@@ -288,6 +306,7 @@ window.MarineRules = (() => {
     if (!groundfish) {
       const photos = node('span','','rule-photo-strip');
       for (const image of species.images || [species.image]) photos.append(photo(image,species.name,data.identification[species.id],true));
+      photos.append(managedPhoto(species.name,data.identification[species.id],true));
       summary.append(photos);
     }
     const tip = data.identification[species.id];
@@ -368,6 +387,7 @@ window.MarineRules = (() => {
         const images = entry.images || photos.get(entry.groundfish) || [];
         if (!images.length) card.append(node('p','Verified photo pending','rule-photo-missing'));
         for (const asset of images) card.append(photo(asset,name+' rockfish',tip));
+        card.append(managedPhoto(name+' rockfish',tip));
         card.append(node('p',entry.tip));
         return card;
       }));
@@ -375,6 +395,7 @@ window.MarineRules = (() => {
     }
 
     select.addEventListener('change',render);
+    window.addEventListener('marinecast-managed-photos',render);
     panel.addEventListener('toggle',()=>{
       if (panel.open && !results.childElementCount) render();
     });
@@ -597,17 +618,22 @@ window.MarineRules = (() => {
         button.setAttribute('aria-pressed', String(favorites.has(id)));
       }
     });
-    new MutationObserver(refresh).observe(page, {attributes: true, attributeFilter: ['hidden']});
+    const visible = () => {
+      refresh();
+      if (!page.hidden) window.dispatchEvent(new Event('marinecast-rules-visible'));
+    };
+    window.addEventListener('marinecast-managed-photos', () => {lastRender = null; render();});
+    new MutationObserver(visible).observe(page, {attributes: true, attributeFilter: ['hidden']});
     new MutationObserver(render).observe(document.getElementById('pagecontext'), {childList: true});
     window.addEventListener('pageshow', refresh);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) visible(); });
     setInterval(() => {
       if (!page.hidden && data && reviewDay !== today()) {
         reviewDay = today();
         render();
       }
     }, 60000);
-    refresh();
+    visible();
   }
-  return {install, applicable, loadSnapshot, suggestRegion, groundfishContext, photo};
+  return {install, applicable, loadSnapshot, suggestRegion, groundfishContext, photo, setManagedPhotos};
 })();

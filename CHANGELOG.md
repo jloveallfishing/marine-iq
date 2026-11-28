@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0
+
+- Add invite-only customer sign-in, password setup and recovery, membership status, logout and account switching.
+- Add an owner dashboard for MFA-gated account administration, complimentary Pro access, feedback and audit history.
+- Add private photo drafts, previews, publication and rollback. Preserve bundled photographs and support published revisions in Rules.
+- Keep existing fishing records in the local workspace. Build unconfigured development assets by default and preserve public offline support.
+
 ## 3.2.2
 
 - Name map pins locally, stop automatic Photon reverse geocoding and limit NWS location precision while preserving exact saved positions.
