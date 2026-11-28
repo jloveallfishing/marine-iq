@@ -287,6 +287,15 @@ class BetaAccountsTests(unittest.TestCase):
         page.evaluate("sessionStorage.setItem('test-suspended','yes');window.dispatchEvent(new Event('online'))")
         expect(page.get_by_role("status")).to_contain_text("suspended",timeout=10000)
         expect(page.get_by_text("Added while offline")).to_have_count(0)
+        page.evaluate("sessionStorage.removeItem('test-suspended')")
+        self.login(page,"offline@example.invalid")
+        self.unlock(page,new=False)
+        page.goto(self.url+"#backups")
+        page.evaluate("sessionStorage.setItem('simulated-offline','yes')")
+        page.get_by_role("button",name="Lock private workspace").click()
+        expect(page.get_by_role("heading",name="Private workspace locked")).to_be_visible()
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('marinecast-beta-session')"))
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('marinecast-private-unlock')"))
 
     def test_revision_conflict_and_interrupted_sync(self):
         page=self.page()

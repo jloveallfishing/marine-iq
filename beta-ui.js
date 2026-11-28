@@ -428,7 +428,8 @@
     locked:'Your private workspace is locked. Reconnect and unlock it to continue.',
     expired:'Your session expired. Sign in again to access your private records.',
     switched:'The account changed in another tab. Sign in to reopen a private workspace.',
-    suspended:'This account is suspended. Private records remain locked.'
+    suspended:'This account is suspended. Private records remain locked.',
+    'signed-out':'The private workspace is locked on this device.'
   };
   if(Object.hasOwn(lockMessages,workspaceReason)) message(lockMessages[workspaceReason]);
 })();

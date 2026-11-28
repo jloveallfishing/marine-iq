@@ -53,6 +53,10 @@ window.MarineAccountSync = (() => {
       $('sync-conflict').hidden=!conflict;
     }
     notice.hidden=false;
+    $('lock-workspace').onclick=()=>{
+      if(isPending()&&!confirm('Unsaved changes will be lost when this workspace locks. Lock anyway?'))return;
+      workspace.closeOnDevice();
+    };
     controls();
     if (meta.enabled) status('Saved on this device. Checking cloud sync…');
     async function verifiedClient() {

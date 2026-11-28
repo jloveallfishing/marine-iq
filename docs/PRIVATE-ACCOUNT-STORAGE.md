@@ -19,7 +19,7 @@ portable across browsers and domains.
   cloud sync before relying on it.
 - An unlocked tab keeps its key in sessionStorage so it can reload offline.
   Sign-out or an account switch discards the key, clears the account view, and
-  preserves ciphertext. The lease lasts at most 30 minutes from the most recent
+  preserves ciphertext. **Lock private workspace** also clears this tab locally\n  while offline. Use Account sign-out for a server revocation when connected.\n  The lease lasts at most 30 minutes from the most recent
   online check and ends no later than the current session token. An open,
   visible workspace checks account status once a minute and on reconnection.
   A suspension can only be detected on reconnection when offline. An expired

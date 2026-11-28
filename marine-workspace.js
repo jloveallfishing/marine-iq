@@ -146,7 +146,11 @@ window.MarineWorkspace = (() => {
     }
   }
   const initialSignal = (()=>{try{return localStorage.getItem(signal);}catch{return null;}})();
-  return {storage,guest,current,renew,lock,change,unlock,revoke,
+  function closeOnDevice() {
+    try {localStorage.setItem(signal,crypto.randomUUID());} catch {}
+    lock('signed-out',true);
+  }
+  return {storage,guest,current,renew,lock,change,unlock,revoke,closeOnDevice,
     exists:id=>validId(id)&&Boolean(localStorage.getItem(scoped(id,'salt'))),
     account:privateStore?ticket.id:null};
 })();
