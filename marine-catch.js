@@ -91,13 +91,13 @@ window.MarineCatch = (() => {
       if (element.textContent !== text) element.textContent = text;
     };
     try {
-      stored = localStorage.getItem(storageKey);
+      stored = MarineData.getValue(storageKey);
       const saved = JSON.parse(stored);
       if (saved?.version === 1 && Array.isArray(saved.catches)) trip = saved;
     } catch {}
 
     function syncStored() {
-      const latest = localStorage.getItem(storageKey);
+      const latest = MarineData.getValue(storageKey);
       if (latest === stored) return true;
       stored = latest;
       trip = JSON.parse(latest);
@@ -108,17 +108,12 @@ window.MarineCatch = (() => {
     }
 
     function persist(next) {
-      try {
-        if (!syncStored()) return false;
-        const value = JSON.stringify(next);
-        localStorage.setItem(storageKey, value);
-        stored = value;
-      } catch {
-        status.textContent = 'Unable to save this change on this device.';
-        return false;
-      }
+      if (!syncStored()) return false;
+      const value = JSON.stringify(next);
+      const saved = MarineData.write(storageKey,value);
+      stored = value;
       trip = next;
-      status.textContent = '';
+      status.textContent = saved?'':'Trip changes are in this tab. Retry saving or export a recovery backup.';
       return true;
     }
 
@@ -393,7 +388,7 @@ window.MarineCatch = (() => {
         details.open = true;
         populateSetup();
         render();
-        status.textContent = 'Trip saved to your fishing log.';
+        if(!MarineData.hasPending(storageKey))status.textContent = 'Trip saved to your fishing log.';
       }
     };
 
@@ -430,9 +425,13 @@ window.MarineCatch = (() => {
       if (!home.hidden) { render(); refresh(); }
     }).observe(home,{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('online',refresh);
+    window.addEventListener('marinecast-storage-retried',event=>{
+      if(event.detail.includes(storageKey)||event.detail.includes('marinecastFishingLog'))
+        status.textContent = 'Pending trip data saved.';
+    });
     window.addEventListener('storage',event=>{
       if (event.key==='marinecastFishingLog' && (!panel.hidden || !home.hidden)) render();
-      if (event.key!==storageKey) return;
+      if (event.key!==storageKey || MarineData.hasPending(storageKey)) return;
       try { trip = JSON.parse(event.newValue); stored = event.newValue; } catch { return; }
       if (!panel.hidden) populateSetup();
       if (!panel.hidden || !home.hidden) { render(); refresh(); }

@@ -6,7 +6,7 @@ MarineCast keeps personal data in browser local storage. Version 3.2.0 uses stab
 
 **Settings → Data backup & restore** exports a readable JSON file with private coordinates, catch history, active or completed unsaved trips, favorites, recent places and saved preferences. Keep the file private. Restore accepts the current format, version 1 backups and standalone log exports. A preview lists intended additions and duplicates. Existing records win duplicate conflicts. Saved locations match by stable ID or exact coordinates. Logs match by record or trip ID, with content comparison for records from legacy exports without an ID. Repeated legacy rows with identical content are ambiguous and are treated as duplicates. No coordinate rounding is applied during import.
 
-Restore merges completed data. Preferences and replacing a conflicting trip are explicit choices. Export the current trip before replacing it if you need both versions. MarineCast can track only one local draft. Repeated restores keep existing entries. A local rollback journal covers multi-key restores and deletion. The journal needs temporary browser quota. Close other MarineCast tabs during restore to reduce concurrent edits, and retain a backup until verification is complete.
+Restore merges completed data. Preferences and replacing a conflicting trip are explicit choices. Export the current trip before replacing it if you need both versions. MarineCast can track only one local draft. Repeated restores keep existing entries. A conflict with the same record ID is shown separately from an identical record. A local rollback journal covers multi-key restores and deletion. The journal needs temporary browser quota. Close other MarineCast tabs during restore to reduce concurrent edits, and retain a backup until verification is complete.
 
 Backup, restore and deletion run in the browser. They do not transmit the file or its contents. Ordinary forecast and location searches still use the existing weather providers. Live weather lookups are subject to those providers' privacy and use terms. Local deletion removes personal app keys from the current browser. Exported files, copies on other browsers/devices and any future cloud records have separate retention.
 
@@ -42,3 +42,10 @@ Backup, restore and deletion run in the browser. They do not transmit the file o
 | | Personalized fishing alerts |
 
 This release creates no vendor accounts, cloud databases, payment infrastructure or paywalls.
+
+
+## Failed browser writes
+
+MarineCast checks the saved value before confirming a write. If a write fails, the affected changes stay in the open tab and the app offers retry and recovery export. Closing or reloading a tab can lose its in-memory changes. Keep the tab open until the warning clears or the recovery file is saved. The complete backup action produces a clearly labeled recovery backup when there are unsaved changes. If storage cannot be read, the file identifies the affected keys and may be incomplete.
+
+Retry preserves a saved version changed by another tab since the failed write. If there is a conflict, export both copies and review them before closing either tab. A recovery file contains the current tab's version for affected keys. The separate saved copy contains the on-disk version. Restore requires review of conflicting drafts and preserves existing records with matching IDs. App-update reload is paused while changes or rollback recovery are pending.
