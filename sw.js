@@ -1,10 +1,10 @@
-const RELEASE = '3.2.2';
-const CACHE = 'marine-iq-v3220';
-const INDEX = './index.html?v=3220';
-const RULES_SCRIPT = './marine-rules.js?v=3220';
-const RULES_DATA = './fishing-rules.json?v=3220';
+const RELEASE = '3.3.0';
+const CACHE = 'marine-iq-v3300';
+const INDEX = './index.html?v=3300';
+const RULES_SCRIPT = './marine-rules.js?v=3300';
+const RULES_DATA = './fishing-rules.json?v=3300';
 const SHELL = [INDEX, './marine-motion.js?v=309', './marine-tiles.js?v=309', './marine-mpa.js?v=300',
-  RULES_SCRIPT, RULES_DATA, './marine-catch.js?v=3220', './marine-data.js?v=3220',
+  RULES_SCRIPT, RULES_DATA, './beta-photos.js?v=3300', './marine-catch.js?v=3300', './marine-data.js?v=3300',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png', './vendor/leaflet/images/marker-icon-2x.png',
   './vendor/leaflet/images/marker-shadow.png', './vendor/leaflet/images/layers.png',
@@ -77,6 +77,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
+    if (/\/beta-(auth|owner)\.html$/.test(url.pathname)) return;
     if ([appRoot, appIndex].includes(url.pathname) && url.searchParams.get('marinecast-release') === RELEASE) {
       event.respondWith(fromShell(INDEX).then(response => response || fetch(request)));
       return;

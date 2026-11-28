@@ -35,6 +35,12 @@ jobs:
           MARINECAST_BROWSER: ${{ matrix.browser }}
           MARINECAST_BROWSER_CHANNEL: ${{ matrix.channel }}
           MARINECAST_CROSS_BROWSER: ${{ matrix.transfer }}
+          MARINECAST_SCREENSHOTS: ${{ matrix.install == 'chromium' && 'test-screenshots' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.install == 'chromium'
+        with:
+          name: marinecast-3.3.0-synthetic-screenshots
+          path: test-screenshots/
 
   publish:
     name: Publish GitHub Pages
@@ -56,10 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Stage app shell
-        run: |
-          mkdir site
-          cp index.html release.json marine-motion.js marine-tiles.js marine-mpa.js marine-rules.js marine-catch.js marine-data.js fishing-rules.json mpa-boundaries.geojson sw.js manifest.webmanifest icon-192.png icon-512.png brand.jpg brand-light.jpg site/
-          cp -r vendor assets site/
+        run: python scripts/build_public.py development site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

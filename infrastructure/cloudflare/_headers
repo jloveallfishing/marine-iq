@@ -10,3 +10,11 @@
   Cache-Control: no-cache
 /release.json
   Cache-Control: no-store
+/beta-auth.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+/beta-owner.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+/beta-config.json
+  Cache-Control: no-store
