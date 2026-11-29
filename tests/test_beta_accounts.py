@@ -365,7 +365,7 @@ class BetaAccountsTests(unittest.TestCase):
             "catches":[{"id":"lingcod","name":"Lingcod","retained":2,"released":1}]
         }
         backup={
-            "format":"marinecast-backup","version":2,"release":"3.3.1",
+            "format":"marinecast-backup","version":2,"release":"3.3.2",
             "locations":[{"id":"fixture-cove","name":"Synthetic Cove","latitude":37.5,"longitude":-122.4}],
             "favorites":{"locations":["fixture-cove"],"species":["lingcod"]},
             "entries":[],"activeTrip":active_trip,"lastLocation":["Synthetic Cove",37.5,-122.4],
@@ -400,3 +400,55 @@ class BetaAccountsTests(unittest.TestCase):
         page.get_by_role("button",name="Enable cloud sync").click()
         expect(page.locator("#sync-status")).to_contain_text("Synchronized",timeout=12000)
         self.assertEqual(page.evaluate("JSON.parse(MarineData.getValue('marinecastCatchTrip'))"),active_trip)
+
+    def test_mfa_duplicate_unfinished_setup_can_be_replaced_and_resumed(self):
+        page=self.page(mobile=True)
+        page.goto(self.url+"beta-owner.html")
+        page.evaluate("""sessionStorage.setItem('test-factors',JSON.stringify([
+          {id:'retry-one',factor_type:'totp',status:'unverified'},
+          {id:'retry-two',factor_type:'totp',status:'unverified'},
+          {id:'phone',factor_type:'phone',status:'unverified'}
+        ]))""")
+        self.login(page,"owner@example.invalid")
+        expect(page.get_by_text("Multiple unfinished setups",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Restart authenticator setup").click()
+        expect(page.get_by_text("SYNTHETIC-SETUP-KEY")).to_be_visible()
+        calls=page.evaluate("window.syntheticCalls.filter(call=>call.startsWith('unenroll:'))")
+        self.assertEqual(calls,["unenroll:retry-one","unenroll:retry-two"])
+        page.reload()
+        expect(page.get_by_role("button",name="Verify saved authenticator")).to_be_visible()
+        expect(page.get_by_text("SYNTHETIC-SETUP-KEY")).to_have_count(0)
+        page.get_by_label("Authenticator code").fill("000000")
+        page.get_by_role("button",name="Verify saved authenticator").click()
+        expect(page.get_by_role("status")).to_contain_text("Verification failed")
+        page.get_by_label("Authenticator code").fill("123456")
+        page.get_by_role("button",name="Verify saved authenticator").click()
+        expect(page.get_by_role("heading",name="Manage accounts")).to_be_visible()
+
+    def test_verified_mfa_factor_takes_precedence_over_unfinished_setup(self):
+        page=self.page()
+        page.goto(self.url+"beta-owner.html")
+        page.evaluate("""sessionStorage.setItem('test-factors',JSON.stringify([
+          {id:'verified',factor_type:'totp',status:'verified'},
+          {id:'unfinished',factor_type:'totp',status:'unverified'}
+        ]))""")
+        self.login(page,"owner@example.invalid")
+        expect(page.get_by_role("button",name="Verify code",exact=True)).to_be_visible()
+        expect(page.get_by_role("button",name="Restart authenticator setup")).to_have_count(0)
+        page.get_by_label("Authenticator code").fill("123456")
+        page.get_by_role("button",name="Verify code",exact=True).click()
+        expect(page.get_by_role("heading",name="Manage accounts")).to_be_visible()
+        self.assertEqual(page.evaluate("window.syntheticCalls.filter(call=>call.startsWith('unenroll:'))"),[])
+
+    def test_verified_session_resumes_unlocked_workspace_in_same_tab(self):
+        page=self.page(mobile=True)
+        page.goto(self.url+"beta-auth.html")
+        self.login(page,"resume@example.invalid")
+        self.unlock(page)
+        self.add_log(page,"Resume sample")
+        page.goto(self.url+"beta-auth.html")
+        expect(page.get_by_role("link",name="Resume private workspace")).to_be_visible()
+        expect(page.get_by_label("Workspace passphrase",exact=True)).to_have_count(0)
+        page.get_by_role("link",name="Resume private workspace").click()
+        page.goto(self.url+"#log")
+        expect(page.locator("#logentries")).to_contain_text("Resume sample")

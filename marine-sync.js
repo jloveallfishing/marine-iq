@@ -61,7 +61,7 @@ window.MarineAccountSync = (() => {
     if (meta.enabled) status('Saved on this device. Checking cloud sync…');
     async function verifiedClient() {
       request ??= (window.supabase?Promise.resolve():script('./vendor/supabase/supabase.js'))
-        .then(()=>window.MarineBeta?undefined:script('./beta-client.js?v=3310')).then(()=>MarineBeta.connect())
+        .then(()=>window.MarineBeta?undefined:script('./beta-client.js?v=3320')).then(()=>MarineBeta.connect())
         .catch(error=>{request=null;throw error;});
       const connection=await request;
       if(!connection){request=null;throw Error('The account service is unavailable.');}

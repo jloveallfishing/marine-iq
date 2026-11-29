@@ -152,6 +152,7 @@ window.MarineWorkspace = (() => {
     lock('signed-out',true);
   }
   return {storage,guest,current,renew,lock,change,unlock,revoke,closeOnDevice,
+    canResume:id=>{try {const saved=readTicket();return saved?.id===id&&valid(saved);} catch {return false;}},
     exists:id=>validId(id)&&Boolean(localStorage.getItem(scoped(id,'salt'))),
     account:privateStore?ticket.id:null};
 })();

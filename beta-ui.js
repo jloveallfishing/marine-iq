@@ -38,12 +38,21 @@
     control.onclick = () => run(control,action);
     return control;
   }
+  let actionPending = false;
   async function run(control,action) {
+    if (actionPending) return;
+    actionPending = true;
     control.disabled = true;
+    const previous = control.textContent;
+    control.textContent = 'Working…';
     message('');
     try { await action(); }
     catch (error) { message(error.message || 'The request could not be completed.',true); }
-    finally { control.disabled = false; }
+    finally {
+      control.textContent = previous;
+      control.disabled = false;
+      actionPending = false;
+    }
   }
   function form(children,label,submit) {
     const element = item('form');
@@ -63,7 +72,9 @@
     if (!connection) throw new Error('Private beta account service is unavailable on this site.');
     ({client,config} = connection);
   } catch {
-    root.replaceChildren(card('Account service unavailable',item('p','Your saved fishing information is still available on this device.'),link('Open MarineCast offline data','./#overview')));
+    root.replaceChildren(card('Account service unavailable',
+      item('p','Check your connection and try again. An already unlocked workspace can still open within its offline access window.'),
+      button('Retry connection',()=>location.reload()),item('p',''),link('Open MarineCast','./#overview')));
     root.removeAttribute('aria-busy');
     return;
   }
@@ -102,12 +113,19 @@
   window.addEventListener('pageshow',event => { if (event.persisted) void render(); });
 
   function signedOut() {
+    root.removeAttribute('aria-busy');
     const password = field('Password','password',{type:'password',autocomplete:'current-password'});
     const email = () => field('Email address','email',{type:'email',autocomplete:'email',maxLength:254});
     const login = form([email(),password],'Sign in',async data => {
       MarineWorkspace.revoke();
       const session = await auth.signInWithPassword({email:data.get('email'),password:data.get('password')});
-      if (session.error) throw new Error('Sign-in failed. Check your credentials or request a recovery link.');
+      if (session.error) {
+        if (!navigator.onLine || session.error.name==='AuthRetryableFetchError' || session.error.status>=500) {
+          throw Error('The sign-in service is unavailable. Check your connection and try again.');
+        }
+        if (session.error.status===429) throw Error('Too many sign-in attempts. Wait a moment and try again.');
+        throw Error('Sign-in failed. Check your credentials or request a recovery link.');
+      }
       broadcast();
       await render();
     });
@@ -125,11 +143,13 @@
 
   async function signOut() {
     clear();
+    message('Signing out…');
     MarineWorkspace.revoke();
     const result = await auth.signOut({scope:'local'}).catch(error=>({error}));
     clearSession();
     broadcast();
     signedOut();
+    message('');
     if (result.error) message('Signed out on this tab. The server could not confirm session revocation.',true);
   }
   function passwordScreen() {
@@ -148,31 +168,99 @@
     section.classList.add('narrow');
     root.replaceChildren(section);
   }
-  async function mfa() {
+  async function mfa(userId) {
     const current = generation;
-    const factors = checked(await auth.mfa.listFactors()).totp;
+    const list = async () => {
+      const factors = checked(await auth.mfa.listFactors());
+      return factors.all || factors.totp;
+    };
+    const verifiedTotp = factors => factors.find(factor=>factor.factor_type==='totp' && factor.status==='verified');
+    const unfinished = factors => factors.filter(factor=>factor.factor_type==='totp' && factor.status==='unverified');
+    const factors = await list();
     if (current !== generation) return;
-    let factor = factors.find(value => value.status === 'verified');
     const controls = item('div');
-    const verify = () => {
+    const serialize = action => navigator.locks
+      ? navigator.locks.request('marinecast-totp-'+userId,action) : action();
+    async function verifyCode(factor,code) {
+      await serialize(async ()=>{
+        if(current!==generation)return;
+        const result=await auth.mfa.challengeAndVerify({factorId:factor.id,code});
+        if (current!==generation)return;
+        if (result.error) throw Error('Verification failed. Check your connection and enter the current code, or restart unfinished setup.');
+        await render();
+      });
+    }
+    function verify(factor, secret) {
+      controls.replaceChildren();
+      if (secret) controls.append(item('p','Add this setup key to your authenticator app, then enter the current code.'),
+        item('p',secret));
       controls.append(form([field('Authenticator code','code',{
         inputMode:'numeric',autocomplete:'one-time-code',pattern:'[0-9]{6}',maxLength:6
-      })],'Verify code',async data => {
-        const before = generation;
-        checked(await auth.mfa.challengeAndVerify({factorId:factor.id,code:data.get('code')}));
-        if (before === generation) await render();
-      }));
-    };
-    if (factor) verify();
-    else controls.append(button('Set up authenticator',async () => {
-      const before = generation;
-      const enrolled = checked(await auth.mfa.enroll({factorType:'totp',issuer:'MarineCast'}));
-      if (before !== generation) return;
-      factor = enrolled;
-      controls.replaceChildren(item('p','Add this setup key to your authenticator app, then enter the current code.'),
-        item('p',enrolled.totp.secret));
-      verify();
-    }));
+      })],'Verify code',data=>verifyCode(factor,data.get('code'))));
+      if (secret) controls.append(button('Restart authenticator setup',()=>setup(true),'secondary'));
+    }
+    async function start(replace) {
+      if (current!==generation) return;
+      let latest=await list();
+      if (current!==generation) return;
+      const existing=verifiedTotp(latest);
+      if (existing) {verify(existing);return;}
+      const pending=unfinished(latest);
+      if (pending.length && !replace) {showPending(pending);return;}
+      for (const factor of pending) {
+        latest=await list();
+        if (current!==generation) return;
+        const nowVerified=verifiedTotp(latest);
+        if (nowVerified) {verify(nowVerified);return;}
+        if (!unfinished(latest).some(entry=>entry.id===factor.id)) continue;
+        // GoTrue requires AAL2 to delete a verified factor. Only clean up at AAL1.
+        const assurance=checked(await auth.mfa.getAuthenticatorAssuranceLevel());
+        if (current!==generation) return;
+        if (assurance.currentLevel!=='aal1') {
+          await render();
+          return;
+        }
+        const removed=await auth.mfa.unenroll({factorId:factor.id});
+        if (current!==generation) return;
+        if (removed.error) {
+          await render();
+          message('Setup changed or could not be reset. Review your authenticators and try again.',true);
+          return;
+        }
+      }
+      if (current!==generation) return;
+      latest=await list();
+      if (current!==generation) return;
+      if (verifiedTotp(latest)) {verify(verifiedTotp(latest));return;}
+      if (unfinished(latest).length) {showPending(unfinished(latest));return;}
+      const result=await auth.mfa.enroll({factorType:'totp',issuer:'MarineCast'});
+      if (current!==generation) return;
+      if (result.error) {
+        await render();
+        message('Setup could not be completed. If an unfinished setup is shown, restart it to get a new key.',true);
+        return;
+      }
+      verify(result.data,result.data.totp.secret);
+    }
+    function setup(replace) {
+      if (replace && !confirm('Discard unfinished authenticator setup and create a new key?')) return;
+      return serialize(()=>start(replace));
+    }
+    function showPending(pending) {
+      controls.replaceChildren(
+        item('p','An authenticator setup was interrupted. Enter a code if you already saved its setup key, or restart with a new key.'));
+      const fields=[field('Authenticator code','code',{
+        inputMode:'numeric',autocomplete:'one-time-code',pattern:'[0-9]{6}',maxLength:6
+      })];
+      if (pending.length===1) controls.append(form(fields,'Verify saved authenticator',
+        data=>verifyCode(pending[0],data.get('code'))));
+      else controls.append(item('p','Multiple unfinished setups were found. Restart to generate one new setup key.'));
+      controls.append(button('Restart authenticator setup',()=>setup(true),'secondary'));
+    }
+    const factor=verifiedTotp(factors);
+    if (factor) verify(factor);
+    else if (unfinished(factors).length) showPending(unfinished(factors));
+    else controls.append(button('Set up authenticator',()=>setup(false)));
     root.append(card('Verify owner access',controls,button('Sign out',signOut,'secondary')));
   }
 
@@ -256,7 +344,7 @@
     return new Date(date+'T23:59:59'+offset).toISOString();
   }
   async function gallery(photos,audit) {
-    const snapshotResponse = await fetch('./fishing-rules.json?v=3310');
+    const snapshotResponse = await fetch('./fishing-rules.json?v=3320');
     if (!snapshotResponse.ok) throw new Error('The species catalog is unavailable.');
     const snapshot = await snapshotResponse.json();
     const names = new Set(snapshot.species.filter(row=>row.id!=='rockfish').map(row=>row.name));
@@ -332,25 +420,37 @@
   async function render() {
     clear();
     const current = generation;
+    root.setAttribute('aria-busy','true');
+    root.append(item('p','Checking your account…'));
     try {
       const session = checked(await auth.getSession()).session;
       if (current !== generation) return;
       if (!session) {signedOut();return;}
-      const user = checked(await auth.getUser()).user;
+      const account = await auth.getUser();
       if (current !== generation) return;
+      if (account.error && (account.error.status===401||account.error.code==='session_not_found')) {
+        clearSession();
+        signedOut();
+        message('Your session expired. Sign in again.');
+        return;
+      }
+      const user = checked(account).user;
       if (passwordFlow?.userId === user.id) {
+        root.replaceChildren();
         if (ownerPage) root.append(card('Finish setting your password',link('Continue to Account','./beta-auth.html')));
         else passwordScreen();
         return;
       }
       const membership = await rpc('beta_membership');
       if (current !== generation) return;
+      root.replaceChildren();
       if (!membership.active || (ownerPage && !membership.owner)) {
-        root.append(card('Access unavailable',item('p',ownerPage?'This dashboard requires owner access.':'This account is suspended. Local device data remains available.'),
+        if (!membership.active) MarineWorkspace.revoke();
+        root.append(card('Access unavailable',item('p',ownerPage?'This dashboard requires owner access.':'This account is suspended. Its private workspace is locked.'),
           button('Switch account',signOut,'secondary')));
       } else if (ownerPage) {
         if (membership.ownerMfa) await dashboard();
-        else await mfa();
+        else await mfa(user.id);
       } else {
         const existing=MarineWorkspace.exists(user.id);
         const phrase=field(existing?'Workspace passphrase':'Choose a workspace passphrase','passphrase',{
@@ -371,11 +471,12 @@
           if(before!==generation){MarineWorkspace.revoke();return;}
           location.assign('./#overview');
         });
+        const resumable=MarineWorkspace.canResume(user.id);
         const account = card(user.email || 'Signed in',
           item('p',membership.pro?'Complimentary Pro'+(membership.expiresAt?' until '+dateLabel(membership.expiresAt):' · Lifetime'):'Active beta tester'),
-          item('p',existing?'Unlock your encrypted fishing records on this device.':'Use at least 12 characters. Keep this passphrase somewhere safe. Account password recovery cannot recover it.',{className:'note'}),
+          item('p',resumable?'Your private workspace is still unlocked in this tab.':existing?'Unlock your encrypted fishing records on this device.':'Use at least 12 characters. Keep this passphrase somewhere safe. Account password recovery cannot recover it.',{className:'note'}),
           item('p','Anonymous records stay separate. You can review an import from Settings after unlocking.',{className:'note'}),
-          unlock,item('div','',{className:'actions'}));
+          resumable?link('Resume private workspace','./#overview'):unlock,item('div','',{className:'actions'}));
         account.lastChild.append(button('Sign out',signOut,'secondary'),button('Switch account',signOut,'secondary'));
         if (membership.owner) account.lastChild.append(link('Owner dashboard','./beta-owner.html'));
         const category = item('select','',{name:'category'});
@@ -390,9 +491,11 @@
           })));
       }
     } catch {
-      if (current === generation) root.append(card('Account information unavailable',
+      if (current === generation) root.replaceChildren(card('Account information unavailable',
         item('p','Reconnect and retry. Locally saved MarineCast data remains available.'),
         button('Retry',render),button('Sign out',signOut,'secondary')));
+    } finally {
+      if (current===generation) root.removeAttribute('aria-busy');
     }
   }
 

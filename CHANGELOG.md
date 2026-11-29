@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.2
+
+- Resume an interrupted authenticator setup or replace unfinished TOTP factors without touching verified authenticators.
+- Show account loading and recovery states and let customers resume a workspace with a valid unlock in the current tab.
+- Document the proposed device-unlock design, fallback, migration safeguards, and beta validation gates.
+
 ## 3.3.1
 
 - Keep anonymous records separate from encrypted account workspaces. Unlock with a device passphrase, including brief offline use after a recent verified session.
