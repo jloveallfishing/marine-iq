@@ -37,7 +37,7 @@
       const current = generation;
       start ??= window.MarineBeta ? Promise.resolve() :
         (window.supabase ? Promise.resolve() : script('./vendor/supabase/supabase.js'))
-          .then(()=>window.MarineBeta ? undefined : script('./beta-client.js?v=3320'));
+          .then(()=>window.MarineBeta ? undefined : script('./beta-client.js?v=3400'));
       await start;
       const connection = await MarineBeta.connect();
       if (!connection || current !== generation) return;

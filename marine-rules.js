@@ -1,5 +1,5 @@
 window.MarineRules = (() => {
-  const release = '3.3.2';
+  const release = '3.4.0';
   const fields = {
     minimum: 'Minimum size', maximum: 'Maximum size', bag: 'Daily bag limit',
     possession: 'Possession limit', season: 'Season', depth: 'Depth restrictions',
@@ -257,7 +257,7 @@ window.MarineRules = (() => {
 
   let snapshotRequest;
   function loadSnapshot() {
-    snapshotRequest ??= fetch('./fishing-rules.json?v=3320').then(response => {
+    snapshotRequest ??= fetch('./fishing-rules.json?v=3400').then(response => {
       if (!response.ok) throw Error('Rules download failed');
       return response.json();
     }).then(snapshot => {

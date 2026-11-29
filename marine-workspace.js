@@ -58,6 +58,7 @@ window.MarineWorkspace = (() => {
         session.expires_at*1000<=Date.now() || passphrase.length<12) throw Error('Sign in and enter a workspace passphrase of at least 12 characters.');
     const id = session.user.id, saltKey = scoped(id,'salt'), sentinel = 'vault-check';
     const existing = localStorage.getItem(saltKey);
+    if(readWraps(id)?.legacy===false)throw Error('Use your account password or saved recovery code to unlock this workspace.');
     const salt = existing?decode(existing):nacl.randomBytes(16);
     const input = await crypto.subtle.importKey('raw',encoder.encode(passphrase),'PBKDF2',false,['deriveBits']);
     const key = new Uint8Array(await crypto.subtle.deriveBits({
@@ -78,6 +79,255 @@ window.MarineWorkspace = (() => {
       if (localStorage.getItem(saltKey)!==encode(salt)) throw Error('The workspace could not be saved.');
     }
     sessionStorage.setItem(unlockKey,JSON.stringify({id,key:encode(key),until:lease(session.expires_at)}));
+  }
+  const wrapperName='workspace-key-v2';
+  const marker='vault-check';
+  let kdfScript;
+  async function passwordKey(password, salt) {
+    if(typeof password!=='string'||password.length<12||password.length>128) {
+      throw Error('Use a MarineCast account password of at least 12 characters.');
+    }
+    kdfScript ??= new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='./vendor/scrypt/scrypt.js';
+      script.onload=resolve;
+      script.onerror=()=>{script.remove();reject(Error('Password unlock could not load. Reconnect and retry.'));};
+      document.head.append(script);
+    }).catch(error=>{kdfScript=null;throw error;});
+    await kdfScript;
+    const pass=encoder.encode(password);
+    let bytes;
+    try {
+      bytes=await window.scrypt.scrypt(pass,salt,65536,8,2,32);
+      return await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt']);
+    } finally {pass.fill(0);bytes?.fill(0);}
+  }
+  function readWraps(id) {
+    if(!validId(id)) throw Error('The account is unavailable.');
+    const raw=localStorage.getItem(scoped(id,wrapperName));
+    if(raw===null)return null;
+    const item=JSON.parse(raw);
+    if(item.version!==2||!item.password) throw Error('The saved unlock record is unavailable. Existing records were kept.');
+    return item;
+  }
+  function checkAccount(id,expectedSignal) {
+    const session=readSession();
+    if(session?.user?.id!==id || !(session.expires_at*1000>Date.now()) ||
+      localStorage.getItem(signal)!==expectedSignal || sessionStorage.getItem(flowKey)) {
+      throw Error('The account session changed. Sign in again.');
+    }
+    return session;
+  }
+  function installTicket(id,key,expectedSignal) {
+    const session=checkAccount(id,expectedSignal);
+    sessionStorage.setItem(unlockKey,JSON.stringify({id,key:encode(key),until:lease(session.expires_at)}));
+  }
+  function metadata(id,kind) {
+    return encoder.encode(JSON.stringify(['MarineCast',2,location.origin,id,kind]));
+  }
+  async function wrap(id,kind,wrappingKey,key) {
+    const iv=nacl.randomBytes(12);
+    const encrypted=await crypto.subtle.encrypt({
+      name:'AES-GCM',iv,additionalData:metadata(id,kind)
+    },wrappingKey,key);
+    return {iv:encode(iv),data:encode(new Uint8Array(encrypted))};
+  }
+  async function unwrap(id,kind,wrappingKey,value) {
+    try {
+      const plain=await crypto.subtle.decrypt({
+        name:'AES-GCM',iv:decode(value.iv),additionalData:metadata(id,kind)
+      },wrappingKey,decode(value.data));
+      const key=new Uint8Array(plain);
+      if(key.length!==32)throw Error();
+      return key;
+    } catch {throw Error('This unlock method could not open the workspace. Existing records were kept.');}
+  }
+  function persistWraps(id,value,expected,expectedSignal) {
+    checkAccount(id,expectedSignal);
+    const name=scoped(id,wrapperName);
+    if(localStorage.getItem(name)!==expected)throw Error('The workspace changed in another tab. Open Account again.');
+    const raw=JSON.stringify(value);
+    localStorage.setItem(name,raw);
+    if(localStorage.getItem(name)!==raw)throw Error('The workspace unlock method could not be saved.');
+  }
+  function initialized(id,key) {
+    try {return open(id,key).getItem(marker)==='marinecast';} catch {return false;}
+  }
+  function finishNew(id,key) {
+    if(initialized(id,key)) return;
+    const prefix=scoped(id,'');
+    const allowed=new Set([scoped(id,wrapperName)]);
+    if(Object.keys(localStorage).some(name=>name.startsWith(prefix)&&!allowed.has(name))) {
+      throw Error('An existing workspace was found. Its records were kept. Restore access before trying again.');
+    }
+    open(id,key).setItem(marker,'marinecast');
+    if(!initialized(id,key))throw Error('The workspace could not be saved.');
+  }
+  function blockOlderWorkspaceCreation(id) {
+    // An older shell sees an existing vault and fails closed rather than replacing its sentinel.
+    const name=scoped(id,'salt');
+    if(localStorage.getItem(name)===null){
+      const placeholder=encode(nacl.randomBytes(16));
+      localStorage.setItem(name,placeholder);
+      if(localStorage.getItem(name)!==placeholder)throw Error('The workspace protection marker could not be saved.');
+    }
+  }
+  async function savePassword(id,key,password,base,expected,expectedSignal) {
+    const salt=nacl.randomBytes(16);
+    const wrappingKey=await passwordKey(password,salt);
+    const passwordWrap={salt:encode(salt),...await wrap(id,'password',wrappingKey,key)};
+    const verify=await unwrap(id,'password',wrappingKey,passwordWrap);
+    try {if(!nacl.verify(key,verify))throw Error('The unlock method could not be verified.');}
+    finally {verify.fill(0);}
+    persistWraps(id,{...base,version:2,password:passwordWrap},expected,expectedSignal);
+  }
+  function serialized(id,action) {
+    if(!validId(id))throw Error('The account is unavailable.');
+    return navigator.locks?navigator.locks.request(scoped(id,'unlock'),action):action();
+  }
+  async function unlockWithPassword(id,password) {
+    const expectedSignal=localStorage.getItem(signal);
+    return serialized(id,async ()=>{
+      checkAccount(id,expectedSignal);
+      const value=readWraps(id);
+      const hasLegacy=Boolean(localStorage.getItem(scoped(id,'salt')));
+      if(!value&&hasLegacy)throw Error('Unlock your existing workspace before enabling account-password access.');
+      let key;
+      try {
+        if(value) {
+          key=await unwrap(id,'password',await passwordKey(password,decode(value.password.salt)),value.password);
+        } else {
+          if(Object.keys(localStorage).some(name=>name.startsWith(scoped(id,'')))) {
+            throw Error('Existing workspace records were found and have been kept.');
+          }
+          key=nacl.randomBytes(32);
+          await savePassword(id,key,password,{legacy:false},null,expectedSignal);
+        }
+        checkAccount(id,expectedSignal);
+        if(value?.legacy===false||!hasLegacy){
+          finishNew(id,key);
+          blockOlderWorkspaceCreation(id);
+        }
+        if(!initialized(id,key))throw Error('The existing workspace could not be verified. Its records were kept.');
+        installTicket(id,key,expectedSignal);
+      } finally {key?.fill(0);}
+    });
+  }
+  async function migratePassword(id,password) {
+    const expectedSignal=localStorage.getItem(signal);
+    return serialized(id,async ()=>{
+      const session=checkAccount(id,expectedSignal);
+      const saved=readTicket();
+      if(!valid(saved,session)||saved.id!==id||readWraps(id))throw Error('Unlock the existing workspace first.');
+      const key=decode(saved.key);
+      try {
+        if(!initialized(id,key))throw Error('The workspace could not be verified.');
+        await savePassword(id,key,password,{legacy:true},null,expectedSignal);
+      } finally {key.fill(0);}
+    });
+  }
+  const canUseDevice=()=>Boolean(window.PublicKeyCredential&&navigator.credentials?.create&&navigator.credentials?.get);
+  async function prfKey(credential) {
+    const output=credential?.getClientExtensionResults()?.prf?.results?.first;
+    if(!output||output.byteLength!==32)throw Error('This device did not provide a compatible unlock key. Use your account password.');
+    const input=await crypto.subtle.importKey('raw',output,'HKDF',false,['deriveKey']);
+    return crypto.subtle.deriveKey({
+      name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:encoder.encode('MarineCast workspace PRF v2')
+    },input,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  }
+  async function deviceKey(credentialId,salt) {
+    const credential=await navigator.credentials.get({publicKey:{
+      challenge:nacl.randomBytes(32),allowCredentials:[{type:'public-key',id:decode(credentialId)}],
+      userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:salt}}}
+    }});
+    if(!credential?.rawId||encode(new Uint8Array(credential.rawId))!==credentialId)throw Error('A different device credential was returned.');
+    return prfKey(credential);
+  }
+  async function enableDevice(id,verifyOnline) {
+    const expectedSignal=localStorage.getItem(signal);
+    const session=checkAccount(id,expectedSignal);
+    const saved=readTicket(), value=readWraps(id);
+    if(!valid(saved,session)||saved.id!==id||!value||!canUseDevice())throw Error('Unlock the workspace before enabling device access.');
+    const expected=localStorage.getItem(scoped(id,wrapperName));
+    const salt=nacl.randomBytes(32);
+    // Invoke the browser prompt directly from a button gesture, before awaiting network work.
+    const credential=await navigator.credentials.create({publicKey:{
+      challenge:nacl.randomBytes(32),
+      rp:{name:'MarineCast'},
+      user:{id:encoder.encode(id),name:session.user.email||id,displayName:'MarineCast workspace'},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+      authenticatorSelection:{userVerification:'required',residentKey:'preferred'},
+      timeout:60000,extensions:{prf:{eval:{first:salt}}}
+    }});
+    if(!credential?.rawId)throw Error('Device enrollment was canceled.');
+    const credentialId=encode(new Uint8Array(credential.rawId));
+    const wrappingKey=await deviceKey(credentialId,salt);
+    await verifyOnline();
+    const key=decode(saved.key);
+    try {
+      if(!initialized(id,key))throw Error('The workspace could not be verified.');
+      const device={credentialId,salt:encode(salt),...await wrap(id,'device',wrappingKey,key)};
+      const verify=await unwrap(id,'device',wrappingKey,device);
+      try {if(!initialized(id,verify))throw Error('Device unlock could not be verified.');}
+      finally {verify.fill(0);}
+      persistWraps(id,{...value,device},expected,expectedSignal);
+    } finally {key.fill(0);}
+  }
+  async function unlockWithDevice(id,verifyOnline) {
+    const expectedSignal=localStorage.getItem(signal);
+    checkAccount(id,expectedSignal);
+    const entry=readWraps(id)?.device;
+    if(!entry||!canUseDevice())throw Error('Device unlock is unavailable. Use your account password.');
+    const key=await unwrap(id,'device',await deviceKey(entry.credentialId,decode(entry.salt)),entry);
+    try {
+      await verifyOnline();
+      if(!initialized(id,key))throw Error('The workspace could not be verified.');
+      installTicket(id,key,expectedSignal);
+    } finally {key.fill(0);}
+  }
+  async function recoveryKey(code) {
+    let bytes;
+    try {
+      bytes=decode(code.trim());
+      if(bytes.length!==32)throw Error();
+      return await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt']);
+    } catch {throw Error('Enter the full recovery code.');}
+    finally {bytes?.fill(0);}
+  }
+  async function createRecoveryCode(id) {
+    const expectedSignal=localStorage.getItem(signal);
+    return serialized(id,async ()=>{
+      const session=checkAccount(id,expectedSignal);
+      const saved=readTicket(), value=readWraps(id);
+      if(!valid(saved,session)||saved.id!==id||!value)throw Error('Unlock the workspace first.');
+      const expected=localStorage.getItem(scoped(id,wrapperName));
+      const random=nacl.randomBytes(32), key=decode(saved.key);
+      try {
+        const code=encode(random);
+        const cipher=await recoveryKey(code);
+        const recovery=await wrap(id,'recovery',cipher,key);
+        const verify=await unwrap(id,'recovery',cipher,recovery);
+        try {if(!initialized(id,verify))throw Error('Recovery could not be verified.');}
+        finally {verify.fill(0);}
+        persistWraps(id,{...value,recovery},expected,expectedSignal);
+        return code;
+      } finally {random.fill(0);key.fill(0);}
+    });
+  }
+  async function recoverPassword(id,code,newPassword) {
+    const expectedSignal=localStorage.getItem(signal);
+    return serialized(id,async ()=>{
+      checkAccount(id,expectedSignal);
+      const value=readWraps(id);
+      if(!value?.recovery)throw Error('No recovery code was enrolled on this browser.');
+      const expected=localStorage.getItem(scoped(id,wrapperName));
+      const key=await unwrap(id,'recovery',await recoveryKey(code),value.recovery);
+      try {
+        if(!initialized(id,key))throw Error('Recovery could not verify the saved workspace.');
+        await savePassword(id,key,newPassword,value,expected,expectedSignal);
+        installTicket(id,key,expectedSignal);
+      } finally {key.fill(0);}
+    });
   }
   const isApp = Boolean(document.querySelector('meta[name="marinecast-version"]'));
   let ticket = readTicket();
@@ -152,6 +402,11 @@ window.MarineWorkspace = (() => {
     lock('signed-out',true);
   }
   return {storage,guest,current,renew,lock,change,unlock,revoke,closeOnDevice,
+    unlockWithPassword,migratePassword,canUseDevice,enableDevice,unlockWithDevice,createRecoveryCode,recoverPassword,
+    hasRecovery:id=>Boolean(readWraps(id)?.recovery),
+    usesPassword:id=>Boolean(readWraps(id)),
+    hasLegacy:id=>{const wrap=readWraps(id);return wrap?wrap.legacy!==false:Boolean(localStorage.getItem(scoped(id,'salt')));},
+    hasDevice:id=>Boolean(readWraps(id)?.device),
     canResume:id=>{try {const saved=readTicket();return saved?.id===id&&valid(saved);} catch {return false;}},
     exists:id=>validId(id)&&Boolean(localStorage.getItem(scoped(id,'salt'))),
     account:privateStore?ticket.id:null};

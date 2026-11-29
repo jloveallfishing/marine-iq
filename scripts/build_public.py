@@ -33,6 +33,7 @@ def build(destination, target):
                 raise ValueError("Supply an HTTPS Supabase origin and a publishable key.")
             config = {"url": url, "publicKey": key,
                       "recoveryEnabled": os.environ.get("MARINECAST_RECOVERY_ENABLED") == "1",
+                      "simplifiedAccessEnabled": os.environ.get("MARINECAST_SIMPLIFIED_ACCESS_ENABLED") == "1",
                       "invitationsEnabled": os.environ.get("MARINECAST_INVITATIONS_ENABLED") == "1"}
             (destination / "beta-config.json").write_text(json.dumps(config) + "\n")
         shutil.copyfile(ROOT / "infrastructure/cloudflare/_headers", destination / "_headers")

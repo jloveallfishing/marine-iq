@@ -80,6 +80,7 @@
   }
   root.removeAttribute('aria-busy');
   const auth = client.auth;
+  const simplified = !ownerPage && config.simplifiedAccessEnabled === true;
   const rpc = async (name,args) => checked(await client.rpc(name,args));
   const bucket = client.storage.from('fish-photos');
   let generation = 0;
@@ -116,7 +117,7 @@
     root.removeAttribute('aria-busy');
     const password = field('Password','password',{type:'password',autocomplete:'current-password'});
     const email = () => field('Email address','email',{type:'email',autocomplete:'email',maxLength:254});
-    const login = form([email(),password],'Sign in',async data => {
+    const login = form([email(),password],'Sign in',async (data,element) => {
       MarineWorkspace.revoke();
       const session = await auth.signInWithPassword({email:data.get('email'),password:data.get('password')});
       if (session.error) {
@@ -126,7 +127,23 @@
         if (session.error.status===429) throw Error('Too many sign-in attempts. Wait a moment and try again.');
         throw Error('Sign-in failed. Check your credentials or request a recovery link.');
       }
+      element.reset();
       broadcast();
+      if(!ownerPage) {
+        const id=session.data?.session?.user?.id;
+        if(id && (MarineWorkspace.usesPassword(id)||(simplified&&!MarineWorkspace.exists(id)))) {
+          try {
+            await verifyWorkspaceAccount(id);
+            await MarineWorkspace.unlockWithPassword(id,data.get('password'));
+            location.assign('./#overview');
+            return;
+          } catch(error) {
+            await render();
+            message(error.message,true);
+            return;
+          }
+        }
+      }
       await render();
     });
     const recovery = item('details');
@@ -344,7 +361,7 @@
     return new Date(date+'T23:59:59'+offset).toISOString();
   }
   async function gallery(photos,audit) {
-    const snapshotResponse = await fetch('./fishing-rules.json?v=3320');
+    const snapshotResponse = await fetch('./fishing-rules.json?v=3400');
     if (!snapshotResponse.ok) throw new Error('The species catalog is unavailable.');
     const snapshot = await snapshotResponse.json();
     const names = new Set(snapshot.species.filter(row=>row.id!=='rockfish').map(row=>row.name));
@@ -417,6 +434,125 @@
     return panel;
   }
 
+  async function verifyWorkspaceAccount(id) {
+    const before=generation;
+    const user=checked(await auth.getUser()).user;
+    const membership=await rpc('beta_membership');
+    const session=checked(await auth.getSession()).session;
+    if(before!==generation||user?.id!==id||session?.user?.id!==id||!membership.active) {
+      if(!membership.active)MarineWorkspace.revoke();
+      throw Error('Sign in with an active account to unlock this workspace.');
+    }
+    return session;
+  }
+  async function confirmAccountPassword(user,password) {
+    const result=await auth.signInWithPassword({email:user.email,password});
+    if(result.error||result.data?.session?.user?.id!==user.id) {
+      throw Error('Account password could not be verified. Your saved records were kept.');
+    }
+    return verifyWorkspaceAccount(user.id);
+  }
+  function workspaceControls(user) {
+    const id=user.id;
+    const controls=item('div');
+    const newUnlock=MarineWorkspace.usesPassword(id);
+    const existing=MarineWorkspace.hasLegacy(id);
+    const resumable=MarineWorkspace.canResume(id);
+    const pass=()=>field('Account password','password',{
+      type:'password',minLength:12,maxLength:128,autocomplete:'current-password'
+    });
+    const open=()=>location.assign('./#overview');
+
+    if(resumable) {
+      controls.append(item('p','Your private workspace is still unlocked in this tab.',{className:'note'}),
+        link('Resume private workspace','./#overview'));
+      if(simplified&&existing&&!newUnlock) {
+        controls.append(form([pass()],'Enable account-password unlock',async (data,element)=>{
+          await confirmAccountPassword(user,data.get('password'));
+          await MarineWorkspace.migratePassword(id,data.get('password'));
+          element.reset();
+          await render();
+          message('Account-password unlock is ready. Your original workspace passphrase still works.');
+        }));
+      }
+      if(simplified&&newUnlock&&MarineWorkspace.canUseDevice()&&!MarineWorkspace.hasDevice(id)) {
+        controls.append(button('Enable device unlock',async ()=>{
+          await MarineWorkspace.enableDevice(id,()=>verifyWorkspaceAccount(id));
+          await render();
+          message('Device unlock is ready in this browser.');
+        },'secondary'));
+      }
+      if(newUnlock) {
+        const shown=item('div');
+        controls.append(button('Generate workspace recovery code',async ()=>{
+          if(MarineWorkspace.hasRecovery(id)&&!confirm('Replace the previous recovery code? Save the new code before closing this page.'))return;
+          await verifyWorkspaceAccount(id);
+          const code=await MarineWorkspace.createRecoveryCode(id);
+          if(!controls.isConnected)return;
+          shown.replaceChildren(item('p','Save this code securely. It can unlock this browser’s existing records after a password reset.'),
+            item('code',code,{className:'workspace-code'}));
+        },'secondary'),shown);
+      }
+      return controls;
+    }
+
+    function addLegacy() {
+      const fields=[field(existing?'Workspace passphrase':'Choose a workspace passphrase','passphrase',{
+        type:'password',minLength:12,maxLength:128,autocomplete:existing?'current-password':'new-password'
+      })];
+      if(!existing)fields.push(field('Confirm workspace passphrase','confirm',{
+        type:'password',minLength:12,maxLength:128,autocomplete:'new-password'
+      }));
+      controls.append(form(fields,existing?'Unlock private workspace':'Create private workspace',async data=>{
+        if(!existing&&data.get('passphrase')!==data.get('confirm'))throw Error('Workspace passphrases do not match.');
+        const before=generation;
+        const session=await verifyWorkspaceAccount(id);
+        await MarineWorkspace.unlock(session,data.get('passphrase'));
+        if(before!==generation){MarineWorkspace.revoke();return;}
+        open();
+      }));
+    }
+
+    if(newUnlock||(simplified&&!existing)) {
+      controls.append(item('p','Use your MarineCast account password to open the encrypted workspace.',{className:'note'}));
+      if(newUnlock&&MarineWorkspace.hasDevice(id)&&MarineWorkspace.canUseDevice()) {
+        controls.append(button('Unlock with this device',async ()=>{
+          await MarineWorkspace.unlockWithDevice(id,()=>verifyWorkspaceAccount(id));
+          open();
+        }));
+      }
+      controls.append(form([pass()],'Unlock with account password',async (data,element)=>{
+        await confirmAccountPassword(user,data.get('password'));
+        await MarineWorkspace.unlockWithPassword(id,data.get('password'));
+        element.reset();
+        open();
+      }));
+      if(newUnlock&&MarineWorkspace.hasRecovery(id)) {
+        const recovery=item('details');
+        recovery.append(item('summary','Recover this workspace'),form([
+          pass(),field('Workspace recovery code','recovery',{type:'password',maxLength:60,autocomplete:'off'})
+        ],'Recover workspace',async (data,element)=>{
+          await confirmAccountPassword(user,data.get('password'));
+          await MarineWorkspace.recoverPassword(id,data.get('recovery'),data.get('password'));
+          element.reset();
+          open();
+        }));
+        controls.append(recovery);
+      }
+      if(existing) {
+        const fallback=item('details');
+        fallback.append(item('summary','Use original workspace passphrase'));
+        controls.append(fallback);
+        addLegacy();
+        fallback.append(controls.lastChild);
+      }
+    } else {
+      controls.append(item('p',existing?'Unlock your encrypted fishing records on this device.':
+        'Keep this passphrase somewhere safe. Account password recovery cannot recover it.',{className:'note'}));
+      addLegacy();
+    }
+    return controls;
+  }
   async function render() {
     clear();
     const current = generation;
@@ -452,31 +588,10 @@
         if (membership.ownerMfa) await dashboard();
         else await mfa(user.id);
       } else {
-        const existing=MarineWorkspace.exists(user.id);
-        const phrase=field(existing?'Workspace passphrase':'Choose a workspace passphrase','passphrase',{
-          type:'password',minLength:12,maxLength:128,autocomplete:existing?'current-password':'new-password'
-        });
-        const fields=existing?[phrase]:[phrase,field('Confirm workspace passphrase','confirm',{type:'password',
-          minLength:12,maxLength:128,autocomplete:'new-password'})];
-        const unlock=form(fields,existing?'Unlock private workspace':'Create private workspace',async data=>{
-          if(!existing&&data.get('passphrase')!==data.get('confirm'))throw Error('Workspace passphrases do not match.');
-          const before=generation;
-          const verified=checked(await auth.getUser()).user;
-          const active=await rpc('beta_membership');
-          const currentSession=checked(await auth.getSession()).session;
-          if(before!==generation||!active.active||verified.id!==user.id||currentSession?.user?.id!==user.id) {
-            throw Error('Sign in with an active account to unlock this workspace.');
-          }
-          await MarineWorkspace.unlock(currentSession,data.get('passphrase'));
-          if(before!==generation){MarineWorkspace.revoke();return;}
-          location.assign('./#overview');
-        });
-        const resumable=MarineWorkspace.canResume(user.id);
         const account = card(user.email || 'Signed in',
           item('p',membership.pro?'Complimentary Pro'+(membership.expiresAt?' until '+dateLabel(membership.expiresAt):' · Lifetime'):'Active beta tester'),
-          item('p',resumable?'Your private workspace is still unlocked in this tab.':existing?'Unlock your encrypted fishing records on this device.':'Use at least 12 characters. Keep this passphrase somewhere safe. Account password recovery cannot recover it.',{className:'note'}),
           item('p','Anonymous records stay separate. You can review an import from Settings after unlocking.',{className:'note'}),
-          resumable?link('Resume private workspace','./#overview'):unlock,item('div','',{className:'actions'}));
+          workspaceControls(user),item('div','',{className:'actions'}));
         account.lastChild.append(button('Sign out',signOut,'secondary'),button('Switch account',signOut,'secondary'));
         if (membership.owner) account.lastChild.append(link('Owner dashboard','./beta-owner.html'));
         const category = item('select','',{name:'category'});

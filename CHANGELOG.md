@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0 (review candidate)
+
+- Add an opt-in single-password workspace flow, verified migration for existing vaults, and same-browser recovery codes.
+- Offer verified WebAuthn PRF wrapping on compatible devices with an account-password fallback.
+- Keep the existing session and offline policies while the server-backed trusted session and longer offline lease are prepared separately.
+
 ## 3.3.2
 
 - Resume an interrupted authenticator setup or replace unfinished TOTP factors without touching verified authenticators.

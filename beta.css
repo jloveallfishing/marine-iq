@@ -39,3 +39,5 @@ button.danger,.error{color:var(--danger)}
 #status{padding:.65rem;border-left:4px solid var(--accent)}
 details{margin-top:.5rem}
 summary{cursor:pointer;font-weight:650}
+
+.workspace-code{overflow-wrap:anywhere;user-select:all}
