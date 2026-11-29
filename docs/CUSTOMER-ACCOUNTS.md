@@ -40,13 +40,29 @@ audit](BETA-INFRASTRUCTURE.md#external-request-audit) gives the request inventor
 
 ## Owner workflow and integration gates
 
-- Configure invitation and recovery templates to open the approved
-  HTTPS callback with a URL fragment such as
-  /beta-auth.html#type=invite&token_hash={{ .TokenHash }}. For recovery use
-  type=recovery in that fragment. Keep the token out of the URL query so it
-  stays out of hosting access logs. Set a fixed callback and redirect allowlist
-  in Supabase. The app clears the fragment and verifies the one-time hash. Enforce a minimum 12-character password in the Auth provider
-  too. Exercise expired and replayed links with Mailpit before enabling email.
+- Keep the existing invitation callback and allowlist. For recovery,
+  allowlist the exact protected HTTPS URL ending in
+  /beta-auth.html?flow=recovery. A recommended Supabase recovery template
+  link is `{{ .RedirectTo }}#type=recovery&token_hash={{ .TokenHash }}`.
+  This sends the one-time hash in the fragment for MarineCast to verify,
+  instead of using an email link that verifies the token before returning
+  to the app. Verify the rendered email URL matches the protected origin.
+  The app also accepts Supabase's standard recovery session fragment.
+  If a browser handoff loses the fragment, open the protected origin and
+  complete Cloudflare Access sign-in in that browser first. Then request a
+  fresh link and open only the newest email in the same browser.
+- Check a used link, an expired link, and a fresh link with Access already
+  open and with a fresh Access prompt. On iPhone, check both the email
+  browser handoff and Safari. A protected staging run is needed to verify
+  the actual Access policy and email client behavior.
+- Existing short passwords still sign in. Use **Upgrade account password**
+  in the account workspace before enabling account-password unlock. Keep
+  the original workspace passphrase. After upgrading, sign in again,
+  unlock with the original passphrase, then enable account-password unlock.
+  After an email reset, reopen a password-encrypted workspace on the same
+  browser with its saved recovery code or original passphrase where available.
+  Synced backups can also be restored after signing in. A password reset
+  cannot recover unsynced encrypted records without an existing unlock method.
 - Apply the 3.2.2 and 3.3.0 migrations, provision the owner through controlled
   database access and enroll TOTP. Verify the database denies RPC requests from
   non-owners and AAL1 owners. Active testers are confirmed, non-suspended

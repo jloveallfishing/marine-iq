@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.1 — Password Recovery
+
+- Recognize Supabase recovery callbacks, including expired links, and show the reset or retry form directly.
+- Let existing customers upgrade short account passwords before enabling single-password unlock. Keep encrypted workspace keys and synced backups intact.
+
 ## 3.4.0 (review candidate)
 
 - Add an opt-in single-password workspace flow, verified migration for existing vaults, and same-browser recovery codes.

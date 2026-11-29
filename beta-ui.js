@@ -3,7 +3,7 @@
   const root = document.getElementById('content');
   const status = document.getElementById('status');
   const ownerPage = document.documentElement.dataset.betaPage === 'owner';
-  const initialFragment = location.hash;
+  const initialLink = new URL(location.href);
   const workspaceReason = new URLSearchParams(location.search).get('workspace');
   if (location.search || location.hash) history.replaceState(null,'',location.pathname);
   let theme;
@@ -180,15 +180,42 @@
       else await render();
     });
     const recovery = item('details');
-    recovery.append(item('summary','Forgot your password?'),form([email()],'Request recovery link',async data => {
-      if (!config.recoveryEnabled) throw new Error('Recovery email is unavailable on this site.');
-      await baseAuth.resetPasswordForEmail(data.get('email'),{redirectTo:callback});
-      message('If your account is eligible, you’ll receive a recovery link.');
-    }));
+    recovery.append(item('summary','Forgot your password?'),recoveryForm());
     const section = card(ownerPage?'Owner sign-in':'Sign in',
       item('p',ownerPage?'Owner access requires a verified account and authenticator code.':'Accounts are available by invitation during private beta.',{className:'note'}),login,recovery,link('Official safety information','./?public-safety=1#alertsection'));
     section.classList.add('narrow');
     root.replaceChildren(section);
+  }
+
+  function recoveryForm() {
+    return form([field('Email address','email',{type:'email',autocomplete:'email',maxLength:254})],
+      'Request recovery link',async data => {
+        if (!config.recoveryEnabled) throw Error('Recovery email is unavailable on this site.');
+        const redirect = new URL(callback);
+        redirect.searchParams.set('flow','recovery');
+        const {error} = await baseAuth.resetPasswordForEmail(data.get('email').trim(),{redirectTo:redirect.href});
+        if (error && (error.status===429 || error.code==='over_email_send_rate_limit')) {
+          throw Error('Too many recovery requests. Wait before requesting another link.');
+        }
+        if (error && (!navigator.onLine || !error.status || error.status>=500)) {
+          throw Error('Recovery email could not be requested. Check your connection and retry.');
+        }
+        message('If your account is eligible, you’ll receive a recovery link. Use the newest email.');
+      });
+  }
+
+  function recoveryProblem() {
+    root.replaceChildren(card('Recovery link unavailable',
+      item('p','This link may have expired or already been used. Request a new link and use the newest email.'),
+      recoveryForm(),button('Back to sign-in',signedOut,'secondary')));
+  }
+
+  async function saveAccountPassword(accountAuth,accountClient,password) {
+    if(config.trustedAccessEnabled)checked(await accountClient.rpc('beta_revoke_all_browsers'));
+    checked(await accountAuth.updateUser({password}));
+    await accountAuth.signOut({scope:'local'}).catch(()=>{});
+    await signOut();
+    message('Password saved. Sign in with your new password.');
   }
 
   async function signOut() {
@@ -209,15 +236,12 @@
     const password = field('New password','password',{type:'password',minLength:12,maxLength:128,autocomplete:'new-password'});
     const confirm = field('Confirm password','confirm',{type:'password',minLength:12,maxLength:128,autocomplete:'new-password'});
     const section = card(passwordFlow.type==='invite'?'Activate your invitation':'Reset your password',
-      item('p','Use at least 12 characters.'),
+      item('p','Use at least 12 characters. To reopen an existing encrypted workspace on this device, keep its original passphrase or workspace recovery code. Synced backups stay with your account.'),
       form([password,confirm],'Save password',async data => {
         if (data.get('password')!==data.get('confirm')) throw new Error('Passwords do not match.');
         const user = checked(await auth.getUser()).user;
-        if (user.id !== passwordFlow?.userId) throw new Error('The activation or recovery session has changed.');
-        if(config.trustedAccessEnabled)checked(await baseClient.rpc('beta_revoke_all_browsers'));
-        checked(await auth.updateUser({password:data.get('password')}));
-        await signOut();
-        message('Password saved. Sign in with your new password.');
+        if (user?.id !== passwordFlow?.userId || !passwordFlow) throw new Error('The activation or recovery session has changed.');
+        await saveAccountPassword(auth,baseClient,data.get('password'));
       }),button('Cancel',signOut,'secondary'));
     section.classList.add('narrow');
     root.replaceChildren(section);
@@ -500,7 +524,7 @@
     const existing=MarineWorkspace.hasLegacy(id);
     const resumable=MarineWorkspace.canResume(id);
     const pass=()=>field('Account password','password',{
-      type:'password',minLength:12,maxLength:128,autocomplete:'current-password'
+      type:'password',maxLength:128,autocomplete:'current-password'
     });
     const open=async ()=>{
       if(trusted?.remembered()&&MarineWorkspace.usesPassword(id)) {
@@ -509,11 +533,33 @@
       location.assign('./#overview');
     };
 
+    if(simplified&&!newUnlock) {
+      const upgrade=item('details');
+      upgrade.dataset.passwordUpgrade='';
+      const newPassword=(label,name)=>field(label,name,{
+        type:'password',minLength:12,maxLength:128,autocomplete:'new-password'
+      });
+      upgrade.append(item('summary','Upgrade account password'),
+        item('p','Use at least 12 characters for account-password unlock. Keep your original workspace passphrase until you have verified access with your new password.',{className:'note'}),
+        form([pass(),newPassword('New password','newPassword'),newPassword('Confirm password','confirm')],'Save upgraded password',async data=>{
+          if(data.get('newPassword')!==data.get('confirm'))throw Error('Passwords do not match.');
+          await verifyWorkspaceAccount(id);
+          const result=await baseAuth.signInWithPassword({email:user.email,password:data.get('password')});
+          if(result.error||result.data?.session?.user?.id!==id)throw Error('The current password could not be verified.');
+          await saveAccountPassword(baseAuth,baseClient,data.get('newPassword'));
+        }));
+      controls.append(upgrade);
+    }
+
     if(resumable) {
       controls.append(item('p','Your private workspace is still unlocked in this tab.',{className:'note'}),
         link('Resume private workspace','./#overview'));
       if(simplified&&existing&&!newUnlock) {
         controls.append(form([pass()],'Enable account-password unlock',async (data,element)=>{
+          if(data.get('password').length<12) {
+            controls.querySelector('details[data-password-upgrade]').open=true;
+            throw Error('Upgrade your account password below before enabling password unlock.');
+          }
           await confirmAccountPassword(user,data.get('password'));
           await MarineWorkspace.migratePassword(id,data.get('password'));
           element.reset();
@@ -695,37 +741,55 @@
     }
   }
 
-  async function processLink(fragment) {
+  async function processLink(url) {
     if (location.hash || location.search) history.replaceState(null,'',location.pathname);
-    const params = new URLSearchParams(fragment.slice(1));
-    const flow = params.get('type');
-    const token = params.get('token_hash');
-    if (ownerPage || !token || !['invite','recovery'].includes(flow)) {
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const query = url.searchParams;
+    const value = name => fragment.get(name) ?? query.get(name);
+    const flow = value('type') || query.get('flow');
+    const token = value('token_hash');
+    const access = fragment.get('access_token');
+    const refresh = fragment.get('refresh_token');
+    const code = value('code');
+    const rejected = value('error') || value('error_code');
+    if (ownerPage || (!rejected && !token && !access && !code && flow!=='recovery')) {
       await render();
       return;
     }
     clear();
     const current = generation;
+    passwordFlow = null;
+    sessionStorage.removeItem(activationKey);
     try {
-      if(trusted?.remembered())await trusted.logout();
-      auth=baseAuth;
-      const session = checked(await auth.verifyOtp({token_hash:token,type:flow})).session;
+      if (rejected || !['invite','recovery'].includes(flow)) throw Error();
+      let result;
+      if (token) result = await baseAuth.verifyOtp({token_hash:token,type:flow});
+      else if (access && refresh && fragment.get('type')==='recovery') {
+        result = await baseAuth.setSession({access_token:access,refresh_token:refresh});
+      } else if (code && flow==='recovery') result = await baseAuth.exchangeCodeForSession(code);
+      else throw Error();
+      const session = checked(result).session;
+      const user = checked(await baseAuth.getUser()).user;
       if (current !== generation) return;
-      if (!session?.user) throw new Error();
-      if(restoredClient)sessionStorage.setItem(storageKey,JSON.stringify(session));
-      passwordFlow = {userId:session.user.id,type:flow};
+      if (!session?.user || user?.id!==session.user.id) throw Error();
+      MarineWorkspace.revoke();
+      auth=baseAuth;
+      passwordFlow = {userId:user.id,type:flow};
       sessionStorage.setItem(activationKey,JSON.stringify(passwordFlow));
       broadcast();
       passwordScreen();
     } catch {
       if (current !== generation) return;
-      await render();
-      message('This link is invalid or expired. Ask the owner for a new invitation or request recovery.',true);
+      if (flow==='invite') {
+        signedOut();
+        message('This invitation is invalid or expired. Ask the owner for a new invitation.',true);
+      } else recoveryProblem();
     }
   }
 
-  window.addEventListener('hashchange',() => {void processLink(location.hash);});
-  await processLink(initialFragment);
+  if(passwordFlow)auth=baseAuth;
+  window.addEventListener('hashchange',() => {void processLink(new URL(location.href));});
+  await processLink(initialLink);
   const lockMessages={
     locked:'Your private workspace is locked. Reconnect and unlock it to continue.',
     expired:'Your session expired. Sign in again to access your private records.',

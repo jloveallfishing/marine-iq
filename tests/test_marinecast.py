@@ -44,11 +44,11 @@ class Handler(SimpleHTTPRequestHandler):
         stale_worker = getattr(self.server, "stale_worker", False)
         stale_marker = getattr(self.server, "stale_marker", False) and route == "/release.json"
         if stale_marker or (stale_worker and self.path == "/sw.js") or (legacy and route in legacy_assets) or (stale_navigation and route == "/") or (
-            mixed and self.path == "/fishing-rules.json?v=3400"
+            mixed and self.path == "/fishing-rules.json?v=3410"
         ):
             file = ROOT / legacy_assets[route]
-            content = (file.read_bytes().replace(b"3.4.0", b"3.3.2")
-                       .replace(b"marine-iq-v3400", b"marine-iq-v3320").replace(b"v=3400", b"v=3320"))
+            content = (file.read_bytes().replace(b"3.4.1", b"3.3.2")
+                       .replace(b"marine-iq-v3410", b"marine-iq-v3320").replace(b"v=3410", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -505,8 +505,8 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3400', {cacheName: 'marine-iq-v3400'});
-                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.0')) {
+                const response = await caches.match('./index.html?v=3410', {cacheName: 'marine-iq-v3410'});
+                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.1')) {
                     return true;
                 }
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -514,15 +514,15 @@ class MarineCastTests(unittest.TestCase):
             return false;
         }"""))
         expect(page.locator("#updateNotice")).to_be_visible()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.0 is ready")
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.1 is ready")
         self.assertTrue(page.evaluate("window.openPageFixture"))
         self.assertIn("Version 3.3.2", page.locator("#page-home > p").first.text_content())
         self.assertTrue(page.goto(self.url + "offline-check").ok)
-        self.assertIn("Version 3.4.0", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Version 3.4.1", page.locator("#page-home > p").first.text_content())
         expect(page.locator("body")).to_have_class("light")
         self.server.stale_navigation = True
         page.goto(self.url)
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.1")
 
     def test_manual_update_applies_active_shell_at_permanent_url(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -540,9 +540,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_navigation = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateStatus")).to_contain_text("3.4.0 is ready", timeout=16000)
+        expect(page.locator("#updateStatus")).to_contain_text("3.4.1 is ready", timeout=16000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.1")
         expect(page).to_have_url(self.url + "#settings")
         for key, value in saved.items():
             stored = page.evaluate("key => localStorage.getItem(key)", key)
@@ -700,11 +700,11 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_worker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.0 is ready", timeout=18000)
-        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.4.0')"))
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.1 is ready", timeout=18000)
+        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.4.1')"))
         page.locator("#applyNoticeUpdate").click()
         expect(page).to_have_url(self.url + "#settings")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.1")
 
     def test_qualified_old_worker_updates_even_when_release_marker_is_stale(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -724,9 +724,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_marker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.0 is ready", timeout=18000)
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.1 is ready", timeout=18000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.0")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.1")
         expect(page).to_have_url(self.url + "#settings")
         self.assertEqual(page.evaluate("localStorage.getItem('marinecastAppearance')"), "light")
 
@@ -751,7 +751,7 @@ class MarineCastTests(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 725})
         page.goto(self.url + "#feedback")
-        expect(page.locator(".beta-label")).to_have_text("Beta · 3.4.0")
+        expect(page.locator(".beta-label")).to_have_text("Beta · 3.4.1")
         action = page.get_by_role("link", name="Change location/date", exact=True)
         box = action.bounding_box()
         self.assertLessEqual(box["x"] + box["width"], 320)
@@ -760,7 +760,7 @@ class MarineCastTests(unittest.TestCase):
             page.get_by_role("button", name="Download report").click()
         path = download.value.path()
         self.assertEqual(json.loads(path.read_text()), {
-            "version": "3.4.0", "type": "Bug", "description": "The map was blank."
+            "version": "3.4.1", "type": "Bug", "description": "The map was blank."
         })
         self.assertFalse(self.requests)
         for route, heading in [
@@ -2077,11 +2077,11 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3400');
+            const cache = await caches.open('marine-iq-v3410');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=309')) &&
-                Boolean(await cache.match('./marine-rules.js?v=3400')) &&
-                Boolean(await cache.match('./fishing-rules.json?v=3400'));
+                Boolean(await cache.match('./marine-rules.js?v=3410')) &&
+                Boolean(await cache.match('./fishing-rules.json?v=3410'));
         }"""))
         page.evaluate("localStorage.setItem('marinecastAppearance', 'light')")
         response = page.goto(self.url + "offline-check")
