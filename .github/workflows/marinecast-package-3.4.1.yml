@@ -1,8 +1,8 @@
-name: MarineCast 3.4.0 review package
+name: MarineCast 3.4.1 review package
 
 on:
   pull_request:
-    branches: [codex/marinecast-3-3-2, main]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -49,12 +49,12 @@ jobs:
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
           public = Path("dist/beta")
-          assert json.loads((public / "release.json").read_bytes()) == {"version": "3.4.0"}
+          assert json.loads((public / "release.json").read_bytes()) == {"version": "3.4.1"}
           assert json.loads((public / "beta-config.json").read_bytes()) == {}
           output = Path("deployment-package")
           output.mkdir()
           commit = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], text=True).strip()
-          package = output / f"MarineCast-3.4.0-{commit}-Cloudflare-Pages.zip"
+          package = output / f"MarineCast-3.4.1-{commit}-Cloudflare-Pages.zip"
           files = {path.relative_to(public).as_posix(): path.read_bytes()
                    for path in sorted(public.rglob("*")) if path.is_file()}
           assert {"index.html", "_headers", "_worker.js", "release.json"} <= files.keys()
@@ -73,7 +73,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: MarineCast-3.4.0-reviewed-package
+          name: MarineCast-3.4.1-reviewed-package
           path: deployment-package/
           if-no-files-found: error
           retention-days: 14

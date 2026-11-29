@@ -111,8 +111,8 @@ links accessible independently of a private workspace.
 
 1. PR #35 has landed on main. Review draft PR #36 against main separately.
    A PR artifact does not publish anything.
-2. In GitHub Actions, open the successful MarineCast 3.4.0 review package run
-   and download MarineCast-3.4.0-reviewed-package. Extract the outer GitHub
+2. In GitHub Actions, open the successful MarineCast 3.4.1 review package run
+   and download MarineCast-3.4.1-reviewed-package. Extract the outer GitHub
    ZIP. Verify the inner deployment ZIP with its .sha256 file before
    extracting. The packaged beta-config.json is empty. Do not treat it as a
    live connected build. Apply the protected staging configuration only

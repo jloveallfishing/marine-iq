@@ -17,6 +17,18 @@ ORIGIN = "https://supabase.example.invalid"
 class QuietHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         route = self.path.split("?",1)[0]
+        if route == "/mock-access" or (
+            self.path == "/beta-auth.html?flow=recovery"
+            and "marine-test-access=required" in self.headers.get("Cookie","")
+        ):
+            self.send_response(302)
+            if route == "/mock-access":
+                self.send_header("Set-Cookie","marine-test-access=allowed; Path=/; HttpOnly")
+                self.send_header("Location","/beta-auth.html?flow=recovery")
+            else:
+                self.send_header("Location","/mock-access")
+            self.end_headers()
+            return
         if route == "/offline-check":
             self.send_error(503)
             return
@@ -126,8 +138,35 @@ class BetaAccountsTests(unittest.TestCase):
         page.goto(self.url+"beta-auth.html#type=recovery&token_hash=synthetic-valid")
         expect(page.get_by_role("heading",name="Reset your password")).to_be_visible()
         page.goto(self.url+"beta-auth.html#type=recovery&token_hash=missing")
-        expect(page.get_by_role("status")).to_contain_text("invalid or expired")
+        expect(page.get_by_role("heading",name="Recovery link unavailable")).to_be_visible()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
+    def test_recovery_callback_after_simulated_access_login(self):
+        for mobile in (False, True):
+            with self.subTest(mobile=mobile):
+                page = self.page(mobile=mobile)
+                callback = self.url+"beta-auth.html?flow=recovery"
+                page.context.add_cookies([{"name":"marine-test-access","value":"required","url":self.url}])
+                page.goto(callback+"#type=recovery&access_token=synthetic-access&refresh_token=synthetic-refresh")
+                expect(page.get_by_role("heading",name="Reset your password")).to_be_visible()
+                expect(page).to_have_url(self.url+"beta-auth.html")
+                self.assertTrue(any(cookie["name"]=="marine-test-access" and cookie["value"]=="allowed"
+                                    for cookie in page.context.cookies()))
+                page.reload()
+                expect(page.get_by_role("heading",name="Reset your password")).to_be_visible()
+                page.get_by_label("New password",exact=True).fill("replacement-password")
+                page.get_by_label("Confirm password",exact=True).fill("replacement-password")
+                page.get_by_role("button",name="Save password").click()
+                expect(page.get_by_role("status")).to_contain_text("Password saved")
+                page.goto(self.url+"?error_code=otp_expired")
+                expect(page.get_by_role("heading",name="Recovery link unavailable")).to_be_visible()
+                page.get_by_label("Email address").fill("invited@example.invalid")
+                page.get_by_role("button",name="Request recovery link").click()
+                expect(page.get_by_role("status")).to_contain_text("Use the newest email")
+                self.assertIn(callback,page.evaluate("window.syntheticCalls"))
+                page.goto(self.url+"beta-auth.html?type=recovery&token_hash=synthetic-valid")
+                expect(page.get_by_role("heading",name="Reset your password")).to_be_visible()
+                expect(page).to_have_url(self.url+"beta-auth.html")
 
     def test_desktop_owner_mfa_membership_and_photo_management(self):
         page = self.page()
@@ -369,7 +408,7 @@ class BetaAccountsTests(unittest.TestCase):
             "catches":[{"id":"lingcod","name":"Lingcod","retained":2,"released":1}]
         }
         backup={
-            "format":"marinecast-backup","version":2,"release":"3.4.0",
+            "format":"marinecast-backup","version":2,"release":"3.4.1",
             "locations":[{"id":"fixture-cove","name":"Synthetic Cove","latitude":37.5,"longitude":-122.4}],
             "favorites":{"locations":["fixture-cove"],"species":["lingcod"]},
             "entries":[],"activeTrip":active_trip,"lastLocation":["Synthetic Cove",37.5,-122.4],
@@ -487,7 +526,8 @@ class BetaAccountsTests(unittest.TestCase):
     def test_legacy_migration_preserves_ciphertext_and_original_passphrase(self):
         page=self.page(mobile=True)
         page.goto(self.url+"beta-auth.html")
-        self.login(page,"migration@example.invalid")
+        page.evaluate("sessionStorage.setItem('synthetic-signin-password','short-pass')")
+        self.login(page,"migration@example.invalid","short-pass")
         self.unlock(page)
         self.add_log(page,"Legacy catch to preserve")
         prefix="marinecast-private:migration@example.invalid:"
@@ -495,7 +535,21 @@ class BetaAccountsTests(unittest.TestCase):
         original=page.evaluate("(keys)=>keys.map(key=>localStorage.getItem(key))",keys)
         page.context.add_cookies([{"name":"marine-test-simple","value":"1","url":self.url}])
         page.goto(self.url+"beta-auth.html")
-        page.get_by_label("Account password",exact=True).fill("synthetic-password")
+        migration = page.locator("form").filter(has=page.get_by_role("button",name="Enable account-password unlock"))
+        migration.get_by_label("Account password",exact=True).fill("short-pass")
+        migration.get_by_role("button",name="Enable account-password unlock").click()
+        expect(page.get_by_role("status")).to_contain_text("Upgrade your account password")
+        upgrade = page.locator("details[data-password-upgrade]")
+        upgrade.get_by_label("Account password",exact=True).fill("short-pass")
+        upgrade.get_by_label("New password",exact=True).fill("synthetic-password")
+        upgrade.get_by_label("Confirm password",exact=True).fill("synthetic-password")
+        upgrade.get_by_role("button",name="Save upgraded password").click()
+        expect(page.get_by_role("status")).to_contain_text("Password saved")
+        self.assertEqual(page.evaluate("(keys)=>keys.map(key=>localStorage.getItem(key))",keys),original)
+        self.login(page,"migration@example.invalid")
+        self.unlock(page,new=False)
+        page.goto(self.url+"beta-auth.html")
+        migration.get_by_label("Account password",exact=True).fill("synthetic-password")
         page.get_by_role("button",name="Enable account-password unlock").click()
         expect(page.get_by_role("status")).to_contain_text("original workspace passphrase still works",timeout=45000)
         self.assertEqual(page.evaluate("(keys)=>keys.map(key=>localStorage.getItem(key))",keys),original)

@@ -38,8 +38,17 @@
         window.syntheticCalls.push(type);
         return token_hash==='synthetic-valid' ? ok({session:set('invited@example.invalid')}) : fail('Expired');
       },
-      resetPasswordForEmail:async () => {window.syntheticCalls.push('recovery-request');return ok(null);},
-      updateUser:async () => {window.syntheticCalls.push('password-save');return ok({user:read().user});},
+      resetPasswordForEmail:async (_email,{redirectTo}) => {
+        window.syntheticCalls.push('recovery-request',redirectTo);
+        return ok(null);
+      },
+      setSession:async ({access_token,refresh_token}) => access_token==='synthetic-access' &&
+        refresh_token==='synthetic-refresh' ? ok({session:set('invited@example.invalid')}) : fail('Expired'),
+      updateUser:async ({password}) => {
+        window.syntheticCalls.push('password-save');
+        sessionStorage.setItem('synthetic-signin-password',password);
+        return ok({user:read().user});
+      },
       mfa:{
         listFactors:async () => ok({all:factors(),totp:factors().filter(factor=>factor.status==='verified')}),
         getAuthenticatorAssuranceLevel:async () => ok({currentLevel:read().aal}),
