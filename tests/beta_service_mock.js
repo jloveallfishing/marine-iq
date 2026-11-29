@@ -13,6 +13,7 @@
     {user_id:'tester',email:'tester@example.invalid',state:'Active',pro_granted:false,expires_at:null},
     {user_id:'pending',email:'pending@example.invalid',state:'Pending',pro_granted:false,expires_at:null}
   ];
+  const invitations = [];
   const photos = [
     {id:'old-photo',species:'blue rockfish',photographer:'Synthetic photographer',license:'CC0',object_name:'old.jpg',published:false},
     {id:'current-photo',species:'blue rockfish',photographer:'Synthetic photographer',license:'CC0',object_name:'current.jpg',source_url:'https://example.invalid/photo',published:true}
@@ -36,6 +37,10 @@
       signOut:async () => {sessionStorage.removeItem(key);return ok(null);},
       verifyOtp:async ({token_hash,type}) => {
         window.syntheticCalls.push(type);
+        if(type==='invite'&&token_hash==='synthetic-valid') {
+          if(sessionStorage.getItem('synthetic-invite-used'))return fail('Expired');
+          sessionStorage.setItem('synthetic-invite-used','yes');
+        }
         return token_hash==='synthetic-valid' ? ok({session:set(sessionStorage.getItem('synthetic-recovery-account')||'invited@example.invalid')}) : fail('Expired');
       },
       resetPasswordForEmail:async (_email,{redirectTo}) => {
@@ -78,6 +83,7 @@
       if (name==='beta_submit_feedback') return session?ok(null):fail('Access denied');
       if (name==='beta_photo_catalog' && !args.include_drafts) return ok(photos.filter(photo=>photo.published));
       if (!ownerMfa) return fail('Owner MFA required');
+      if (name==='beta_owner_invitations') return ok(invitations);
       if (name==='beta_owner_summary') return ok({accounts:1,testers:1,pending:1,pro:rows.filter(row=>row.pro_granted).length});
       if (name==='beta_owner_directory') return ok(rows);
       if (name==='beta_owner_feedback') return ok(feedback);
@@ -112,6 +118,11 @@
       createSignedUrl:async () => ok({signedUrl:'https://supabase.example.invalid/sample.jpg'}),
       createSignedUrls:async paths => ok(paths.map(path=>({path,signedUrl:'https://supabase.example.invalid/sample.jpg'})))
     })},
-    functions:{invoke:async () => {window.syntheticCalls.push('synthetic-invite');return ok(null);}}
+    functions:{invoke:async (_name,{body}) => {
+      if(!current().ownerMfa)return fail('Owner MFA required');
+      window.syntheticCalls.push(body);
+      if(body.action==='send')invitations.push({email:body.email,state:'Pending',membership:body.membership,membership_expires_at:body.expiration});
+      return ok({code:'submitted'});
+    }}
   })};
 })();

@@ -2,7 +2,7 @@ project_id = "marinecast-local"
 
 [auth]
 site_url = "http://127.0.0.1:8788"
-additional_redirect_urls = ["http://127.0.0.1:8788/beta-auth.html"]
+additional_redirect_urls = ["http://127.0.0.1:8788/beta-auth.html", "http://127.0.0.1:8788/beta-auth.html?flow=invite", "http://127.0.0.1:8788/beta-auth.html?flow=recovery"]
 enable_signup = false
 minimum_password_length = 12
 

@@ -40,6 +40,9 @@ audit](BETA-INFRASTRUCTURE.md#external-request-audit) gives the request inventor
 
 ## Owner workflow and integration gates
 
+For the 3.4.3 invitation setup, resend rules, and staging controls, see
+[Private beta invitations](PRIVATE-BETA-INVITATIONS.md).
+
 - Keep the existing invitation callback and allowlist. For recovery,
   allowlist the exact protected HTTPS URL ending in
   /beta-auth.html?flow=recovery. A recommended Supabase recovery template

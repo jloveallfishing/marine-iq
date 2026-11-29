@@ -1,2 +1,14 @@
-<h1>Your MarineCast invitation</h1>
-<p><a href="{{ .SiteURL }}/beta-auth.html#type=invite&amp;token_hash={{ .TokenHash }}">Activate your account</a></p>
+<div style="max-width:560px;margin:auto;font-family:Arial,sans-serif;color:#173346">
+  <div style="background:#081c2b;color:#eaf5fa;padding:24px">
+    <strong style="font-size:26px">MarineCast</strong><br>by JLoveallFishing
+  </div>
+  <div style="padding:24px">
+    <h1 style="font-size:22px">You’re invited to the MarineCast private beta</h1>
+    <p>Set up your account with one password of at least 12 characters.</p>
+    <p><a href="{{ .RedirectTo }}#type=invite&amp;token_hash={{ .TokenHash }}" style="display:inline-block;background:#087386;color:#fff;padding:12px 18px;border-radius:8px">Set up your MarineCast account</a></p>
+    <p>If Cloudflare Access prompts you, sign in with the email authorized by your beta organizer. If the link has expired or was replaced, ask your organizer for a fresh invitation.</p>
+    <p>If the button doesn’t open, copy this address into the same browser:</p>
+    <p style="overflow-wrap:anywhere">{{ .RedirectTo }}#type=invite&amp;token_hash={{ .TokenHash }}</p>
+    <p>If you weren’t expecting this email, you can ignore it.</p>
+  </div>
+</div>
