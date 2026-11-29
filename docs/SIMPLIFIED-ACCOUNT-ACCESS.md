@@ -47,10 +47,12 @@ keeps conflicts available for review.
   an application rollback. A local protection marker makes the older shell
   fail closed rather than replacing the new vault. Prefer disabling new
   enrollment instead of rolling back the reader.
-- On a password reset, re-sign in, use a saved recovery code to rewrap the
-  old key, or use the original passphrase for migrated workspaces. Avoid
-  clearing site storage. A protected cloud copy or a verified export can
-  recover records independently of the old browser.
+- After a password reset, sign in with the new password. Use a saved
+  recovery code to rewrap the workspace key, or unlock with the original
+  passphrase or enrolled device and then reconnect the account password.
+  The same key and ciphertext stay in place. Without an available unlock
+  method, download a previously synced backup from Account and preview its
+  import in a separate browser or profile. Keep the original browser data.
 
 ## Trusted browser and offline testing
 
@@ -111,8 +113,8 @@ links accessible independently of a private workspace.
 
 1. PR #35 has landed on main. Review draft PR #36 against main separately.
    A PR artifact does not publish anything.
-2. In GitHub Actions, open the successful MarineCast 3.4.1 review package run
-   and download MarineCast-3.4.1-reviewed-package. Extract the outer GitHub
+2. In GitHub Actions, open the successful MarineCast 3.4.2 review package run
+   and download MarineCast-3.4.2-reviewed-package. Extract the outer GitHub
    ZIP. Verify the inner deployment ZIP with its .sha256 file before
    extracting. The packaged beta-config.json is empty. Do not treat it as a
    live connected build. Apply the protected staging configuration only
@@ -138,3 +140,17 @@ links accessible independently of a private workspace.
 Automated WebKit and synthetic credentials cannot prove native Safari, Face
 ID or installed iPhone behavior. The physical tests and full hosted
 integration remain prerequisites for inviting beta users.
+
+## Physical recovery verification
+
+On protected staging, use synthetic accounts and record a saved location,
+favorite species, log entry and active catch before resetting the password.
+Exercise a migrated workspace with the original passphrase and a
+password-only workspace with its saved recovery code. Check an invalid
+proof first, then verify the new password opens the same records after
+closing and reopening the app. In a separate profile, exercise an account
+with a synced backup and no recovery code. Confirm the reviewed restore
+contains the expected records while the original device and cloud revision
+stay unchanged. Repeat on Windows Edge, iPhone Safari and the installed Home
+Screen app with separate checks for each container’s saved workspace.
+Complete Access in each browser before opening the newest recovery email.

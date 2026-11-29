@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.2 — Reconnect Encrypted Workspaces
+
+- Reconnect a reset account password to an existing workspace after unlocking with the original passphrase, a saved recovery code, or an enrolled device.
+- Download the last account-owned cloud backup for a reviewed restore in a separate browser, keeping the existing encrypted local copy and cloud revision intact.
+
 ## 3.4.1 — Password Recovery
 
 - Recognize Supabase recovery callbacks, including expired links, and show the reset or retry form directly.

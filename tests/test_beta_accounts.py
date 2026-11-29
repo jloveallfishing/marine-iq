@@ -95,6 +95,15 @@ class BetaAccountsTests(unittest.TestCase):
         page.get_by_label("Password",exact=True).fill(password)
         signin.click()
 
+    def reset_account_password(self,page,email,password):
+        page.evaluate("(email)=>sessionStorage.setItem('synthetic-recovery-account',email)",email)
+        page.goto(self.url+"beta-auth.html#type=recovery&token_hash=synthetic-valid")
+        expect(page.get_by_role("heading",name="Reset your password")).to_be_visible()
+        page.get_by_label("New password",exact=True).fill(password)
+        page.get_by_label("Confirm password",exact=True).fill(password)
+        page.get_by_role("button",name="Save password").click()
+        expect(page.get_by_role("status")).to_contain_text("Password saved")
+
     def unlock(self,page,new=True):
         phrase = "synthetic-vault-passphrase"
         if new:
@@ -510,17 +519,25 @@ class BetaAccountsTests(unittest.TestCase):
         self.assertNotIn("Encrypted one-login catch",row)
         self.assertNotIn(code,page.evaluate("(key)=>localStorage.getItem(key)",private_prefix+"workspace-key-v2"))
         page.get_by_role("button",name="Sign out",exact=True).click()
-        page.evaluate("sessionStorage.setItem('synthetic-signin-password','synthetic-new-password')")
+        self.reset_account_password(page,"single-login@example.invalid","synthetic-new-password")
         self.login(page,"single-login@example.invalid","synthetic-new-password")
         expect(page.get_by_role("status")).to_contain_text("Existing records were kept",timeout=45000)
         page.get_by_text("Recover this workspace",exact=True).click()
         pane=page.locator("details").filter(has_text="Recover this workspace")
         pane.get_by_label("Account password",exact=True).fill("synthetic-new-password")
+        pane.get_by_label("Workspace recovery code").fill("A"*43+"=")
+        pane.get_by_role("button",name="Recover workspace").click()
+        expect(page.get_by_role("status")).to_contain_text("That recovery code could not open")
+        original=page.evaluate("(key)=>localStorage.getItem(key)",private_prefix+"workspace-key-v2")
+        self.assertEqual(page.evaluate("(key)=>localStorage.getItem(key)",private_prefix+"marinecastFishingLog"),row)
         pane.get_by_label("Workspace recovery code").fill(code)
         pane.get_by_role("button",name="Recover workspace").click()
         expect(page).to_have_url(self.url+"#overview",timeout=45000)
         page.goto(self.url+"#log")
         expect(page.locator("#logentries")).to_contain_text("Encrypted one-login catch")
+        wrapper=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",private_prefix+"workspace-key-v2")
+        self.assertEqual(wrapper["recovery"],json.loads(original)["recovery"])
+        self.assertNotEqual(wrapper["password"],json.loads(original)["password"])
         self.assertEqual(page.evaluate("(key)=>localStorage.getItem(key)",private_prefix+"marinecastFishingLog"),row)
 
     def test_legacy_migration_preserves_ciphertext_and_original_passphrase(self):
@@ -560,12 +577,75 @@ class BetaAccountsTests(unittest.TestCase):
         expect(page.locator("#logentries")).to_contain_text("Legacy catch to preserve")
         self.assertEqual(page.evaluate("(keys)=>keys.map(key=>localStorage.getItem(key))",keys),original)
         page.goto(self.url+"beta-auth.html")
-        page.evaluate("sessionStorage.removeItem('marinecast-private-unlock')")
-        page.reload()
+        page.get_by_role("button",name="Sign out",exact=True).click()
+        self.reset_account_password(page,"migration@example.invalid","replacement-password")
+        self.login(page,"migration@example.invalid","replacement-password")
+        expect(page.get_by_role("status")).to_contain_text("Use its recovery code or original passphrase",timeout=45000)
+        page.get_by_text("Recover this workspace",exact=True).click()
         page.get_by_text("Use original workspace passphrase",exact=True).click()
-        self.unlock(page,new=False)
+        page.get_by_label("Workspace passphrase",exact=True).fill("synthetic-vault-passphrase")
+        page.get_by_role("button",name="Unlock with original passphrase").click()
+        expect(page.get_by_role("status")).to_contain_text("Workspace unlocked")
+        reconnect = page.locator("details[data-password-reconnect]")
+        reconnect.get_by_label("Account password",exact=True).fill("incorrect-password")
+        reconnect.get_by_role("button",name="Reconnect account password").click()
+        expect(page.get_by_role("status")).to_contain_text("Account password could not be verified")
+        # Supabase keeps the valid session after a failed password check.
+        reconnect.get_by_label("Account password",exact=True).fill("replacement-password")
+        reconnect.get_by_role("button",name="Reconnect account password").click()
+        expect(page.get_by_role("status")).to_contain_text("original workspace passphrase still works",timeout=45000)
+        self.assertEqual(page.evaluate("(keys)=>keys.map(key=>localStorage.getItem(key))",keys),original)
+        page.get_by_role("button",name="Sign out",exact=True).click()
+        self.login(page,"migration@example.invalid","replacement-password")
+        expect(page).to_have_url(self.url+"#overview",timeout=45000)
         page.goto(self.url+"#log")
         expect(page.locator("#logentries")).to_contain_text("Legacy catch to preserve")
+
+    def test_account_cloud_recovery_download_and_restore_are_read_only(self):
+        locked=self.page(mobile=True,simplified=True)
+        backup={"format":"marinecast-backup","version":2,"locations":[
+            {"id":"cloud-cove","name":"Cloud Cove","latitude":37.5,"longitude":-122.4}],
+            "favorites":{"locations":["cloud-cove"],"species":["lingcod"]},
+            "entries":[],"activeTrip":None,"lastLocation":None,"recentPlaces":[],"preferences":{}}
+        calls=[]
+        def service(action,account,args):
+            calls.append((action,account))
+            self.assertEqual(action,"read")
+            if account=="cloud-recovery@example.invalid":
+                return {"backup":backup,"revision":4}
+            return None
+        locked.expose_function("syntheticBackup",service)
+        locked.goto(self.url+"beta-auth.html")
+        self.login(locked,"cloud-recovery@example.invalid")
+        expect(locked).to_have_url(self.url+"#overview",timeout=45000)
+        self.add_log(locked,"Unsynced fish stays here")
+        locked.goto(self.url+"beta-auth.html")
+        locked.get_by_role("button",name="Sign out",exact=True).click()
+        self.reset_account_password(locked,"cloud-recovery@example.invalid","replacement-password")
+        self.login(locked,"cloud-recovery@example.invalid","replacement-password")
+        expect(locked.get_by_role("status")).to_contain_text("Existing records were kept",timeout=45000)
+        key="marinecast-private:cloud-recovery@example.invalid:marinecastFishingLog"
+        original=locked.evaluate("(key)=>localStorage.getItem(key)",key)
+        locked.get_by_text("Recover from a cloud backup",exact=True).click()
+        with locked.expect_download() as result:
+            locked.get_by_role("button",name="Download last synced backup").click()
+        self.assertEqual(json.loads(Path(result.value.path()).read_text()),backup)
+        self.assertEqual(locked.evaluate("(key)=>localStorage.getItem(key)",key),original)
+
+        fresh=self.page(mobile=True,simplified=True)
+        fresh.goto(self.url+"beta-auth.html")
+        fresh.evaluate("sessionStorage.setItem('synthetic-signin-password','replacement-password')")
+        self.login(fresh,"cloud-recovery@example.invalid","replacement-password")
+        expect(fresh).to_have_url(self.url+"#overview",timeout=45000)
+        fresh.goto(self.url+"#backups")
+        fresh.locator("#restore").set_input_files({
+            "name":result.value.suggested_filename,"mimeType":"application/json","buffer":result.value.path().read_bytes()
+        })
+        expect(fresh.locator("#restore-summary")).to_contain_text("1 saved locations to add")
+        fresh.get_by_role("button",name="Restore backup").click()
+        expect(fresh.locator("#backup-status")).to_contain_text("Backup merged into this device")
+        self.assertEqual(fresh.evaluate("JSON.parse(MarineData.getValue('marinecastFavoriteSpecies'))"),["lingcod"])
+        self.assertEqual(calls,[("read","cloud-recovery@example.invalid")])
 
     def test_device_prf_round_trip_with_synthetic_credential(self):
         page=self.page(simplified=True)
