@@ -11,6 +11,7 @@ FILES = """
 index.html release.json manifest.webmanifest icon-192.png icon-512.png
 brand.jpg brand-light.jpg sw.js marine-motion.js marine-tiles.js marine-mpa.js
 beta-auth.html beta-owner.html beta-locked.html beta-client.js beta-ui.js beta-photos.js beta.css beta-config.json
+beta-offline.js
 marine-workspace.js marine-sync.js marine-rules.js marine-catch.js marine-data.js fishing-rules.json mpa-boundaries.geojson
 """.split()
 
@@ -34,9 +35,11 @@ def build(destination, target):
             config = {"url": url, "publicKey": key,
                       "recoveryEnabled": os.environ.get("MARINECAST_RECOVERY_ENABLED") == "1",
                       "simplifiedAccessEnabled": os.environ.get("MARINECAST_SIMPLIFIED_ACCESS_ENABLED") == "1",
+                      "trustedAccessEnabled": os.environ.get("MARINECAST_TRUSTED_ACCESS_ENABLED") == "1",
                       "invitationsEnabled": os.environ.get("MARINECAST_INVITATIONS_ENABLED") == "1"}
             (destination / "beta-config.json").write_text(json.dumps(config) + "\n")
         shutil.copyfile(ROOT / "infrastructure/cloudflare/_headers", destination / "_headers")
+        shutil.copyfile(ROOT / "infrastructure/cloudflare/_worker.js", destination / "_worker.js")
 
 
 if __name__ == "__main__":

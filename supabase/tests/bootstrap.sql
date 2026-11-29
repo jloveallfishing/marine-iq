@@ -1,6 +1,7 @@
 -- Minimal local substitutes for the Supabase auth and storage schemas.
 create role anon;
 create role authenticated;
+create role service_role;
 create schema auth;
 create schema storage;
 create table auth.users (id uuid primary key, email text, invited_at timestamptz, confirmed_at timestamptz);

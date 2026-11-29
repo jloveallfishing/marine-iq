@@ -23,7 +23,8 @@ class QuietHandler(SimpleHTTPRequestHandler):
         if route == "/beta-config.json":
             body = json.dumps({"url":ORIGIN,"publicKey":"sb_publishable_synthetic",
                                "recoveryEnabled":True,"invitationsEnabled":True,
-                               "simplifiedAccessEnabled":"marine-test-simple=1" in self.headers.get("Cookie","")}).encode()
+                               "simplifiedAccessEnabled":"marine-test-simple=1" in self.headers.get("Cookie",""),
+                               "trustedAccessEnabled":"marine-test-trust=1" in self.headers.get("Cookie","")}).encode()
             media = "application/json"
         elif route == "/vendor/supabase/supabase.js":
             body,media=MOCK.read_bytes(),"text/javascript"
@@ -548,3 +549,92 @@ class BetaAccountsTests(unittest.TestCase):
         expect(page).to_have_url(self.url+"#overview",timeout=45000)
         page.goto(self.url+"#log")
         expect(page.locator("#logentries")).to_contain_text("Device catch")
+
+    def test_trusted_cold_launch_offline_logging_expiry_and_reconnect(self):
+        first=self.page(mobile=True,worker=True,simplified=True)
+        context=first.context
+        context.add_cookies([{"name":"marine-test-trust","value":"1","url":self.url}])
+        context.add_init_script("""(() => {
+          Object.defineProperty(navigator,'onLine',{
+            configurable:true,get:()=>localStorage.getItem('test-network-down')!=='yes'
+          });
+          const call=window.fetch.bind(window);
+          const bytes=new TextEncoder();
+          const encode=data=>btoa(String.fromCharCode(...data)).replace(/=/g,'').replace(/\\+/g,'-').replace(/\\//g,'_');
+          const url='/api/marinecast-account/';
+          window.fetch=async (resource,options) => {
+            if(typeof resource!=='string'||!resource.startsWith(url))return call(resource,options);
+            if(!navigator.onLine)throw Error('Synthetic connection interrupted');
+            const action=resource.slice(url.length);
+            if(action==='login')localStorage.setItem('test-cookie-account',JSON.parse(options.body).email);
+            const email=localStorage.getItem('test-cookie-account');
+            if(!email||localStorage.getItem('test-browser-revoked')==='yes')return Response.json({}, {status:401});
+            const device='offline-device';
+            if(action==='lease'){
+              const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+              const now=Math.floor(Date.now()/1000);
+              const payload=encode(bytes.encode(JSON.stringify({v:1,sub:email,device,aud:location.origin,iat:now,exp:now+86400})));
+              const signature=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,bytes.encode(payload));
+              return Response.json({token:payload+'.'+encode(new Uint8Array(signature)),key:await crypto.subtle.exportKey('jwk',keys.publicKey)});
+            }
+            if(action==='verify-password')return Response.json({verified:true});
+            return Response.json({device,session:{access_token:'synthetic-access-only',user:{id:email,email},
+                expires_at:Math.floor(Date.now()/1000)+3600}});
+          };
+        })()""")
+        cloud={}
+        def service(action,account,args):
+            row=cloud.get(account)
+            if action=="read":return row
+            if (row["revision"] if row else 0)!=args["expected_revision"]:return None
+            cloud[account]={"revision":args["expected_revision"]+1,"backup":args["snapshot"]}
+            return cloud[account]["revision"]
+        context.expose_function("syntheticBackup",service)
+        first.goto(self.url+"beta-auth.html")
+        first.get_by_label("Stay signed in on this browser").check()
+        self.login(first,"trust-offline@example.invalid")
+        expect(first).to_have_url(self.url+"#overview",timeout=45000)
+        first.wait_for_function("Boolean(navigator.serviceWorker.controller)",timeout=20000)
+        self.add_log(first,"Before the trip")
+        first.goto(self.url+"#backups")
+        first.get_by_role("button",name="Enable cloud sync").click()
+        expect(first.locator("#sync-status")).to_contain_text("Synchronized",timeout=12000)
+        first.close()
+
+        restored=context.new_page()
+        restored.route("https://**/*",lambda route:route.abort())
+        restored.goto(self.url+"#overview")
+        expect(restored.get_by_role("heading",name="trust-offline@example.invalid")).to_be_visible()
+        self.assertIsNone(restored.evaluate("JSON.parse(sessionStorage.getItem('marinecast-beta-session')).refresh_token"))
+        restored.evaluate("localStorage.setItem('test-network-down','yes')")
+        restored.close()
+
+        offline=context.new_page()
+        offline.route("https://**/*",lambda route:route.abort())
+        self.assertTrue(offline.goto(self.url+"offline-check#overview").ok)
+        expect(offline.get_by_role("heading",name="Private workspace locked")).to_be_visible()
+        lease=offline.evaluate("localStorage.getItem('marinecast-offline-lease')")
+        offline.evaluate("""() => {
+            const key='marinecast-offline-lease', record=JSON.parse(localStorage.getItem(key));
+            record.token=record.token.replace(/\\..+$/, '.AAAAAAAAAAAAAAAAAAAA');
+            localStorage.setItem(key,JSON.stringify(record));
+        }""")
+        offline.get_by_label("MarineCast account password").fill("synthetic-password")
+        offline.get_by_role("button",name="Unlock offline",exact=True).click()
+        expect(offline.get_by_role("status")).to_contain_text("could not be verified")
+        offline.evaluate("(value)=>localStorage.setItem('marinecast-offline-lease',value)",lease)
+        offline.evaluate("window.realNow=Date.now; Date.now=()=>window.realNow()+86401000")
+        offline.get_by_role("button",name="Unlock offline",exact=True).click()
+        expect(offline.get_by_role("status")).to_contain_text("Offline access expired")
+        offline.evaluate("Date.now=window.realNow")
+        offline.get_by_role("button",name="Unlock offline",exact=True).click()
+        expect(offline).to_have_url(self.url+"#overview",timeout=45000)
+        expect(offline.locator("#offline-forecast-notice")).to_be_visible()
+        self.add_log(offline,"Logged without cell service")
+        offline.goto(self.url+"#backups")
+        offline.evaluate("localStorage.removeItem('test-network-down');window.dispatchEvent(new Event('online'))")
+        expect(offline.locator("#sync-status")).to_contain_text("Synchronized",timeout=12000)
+        self.assertEqual(cloud["trust-offline@example.invalid"]["backup"]["entries"][0]["species"],"Logged without cell service")
+        offline.evaluate("localStorage.setItem('test-browser-revoked','yes');window.dispatchEvent(new Event('online'))")
+        expect(offline.get_by_role("heading",name="Sign in",exact=True)).to_be_visible(timeout=12000)
+        self.assertIsNone(offline.evaluate("localStorage.getItem('marinecast-offline-lease')"))

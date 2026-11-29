@@ -59,6 +59,10 @@ window.MarineAccountSync = (() => {
     };
     controls();
     if (meta.enabled) status('Saved on this device. Checking cloud sync…');
+    const expiry=workspace.offlineUntil();
+    if(expiry)status('Offline workspace access until '+new Intl.DateTimeFormat('en-US',{
+      dateStyle:'medium',timeStyle:'short',timeZone:'America/Los_Angeles'
+    }).format(expiry)+' Pacific. '+(meta.enabled?'Cloud sync will check when you reconnect.':'Cloud sync is off.'));
     async function verifiedClient() {
       request ??= (window.supabase?Promise.resolve():script('./vendor/supabase/supabase.js'))
         .then(()=>window.MarineBeta?undefined:script('./beta-client.js?v=3400')).then(()=>MarineBeta.connect())

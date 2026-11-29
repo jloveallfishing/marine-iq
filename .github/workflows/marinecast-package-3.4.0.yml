@@ -1,0 +1,79 @@
+name: MarineCast 3.4.0 review package
+
+on:
+  pull_request:
+    branches: [codex/marinecast-3-3-2, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python -m pip install -r tests/requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Verify server contracts and public build
+        run: |
+          set -eu
+          node --test infrastructure/*.test.mjs
+          env -u MARINECAST_SUPABASE_URL -u MARINECAST_SUPABASE_PUBLIC_KEY \
+            -u MARINECAST_RECOVERY_ENABLED -u MARINECAST_INVITATIONS_ENABLED \
+            -u MARINECAST_SIMPLIFIED_ACCESS_ENABLED -u MARINECAST_TRUSTED_ACCESS_ENABLED \
+            python scripts/build_public.py beta dist/beta
+          cmp infrastructure/cloudflare/_worker.js dist/beta/_worker.js
+          cmp infrastructure/cloudflare/_headers dist/beta/_headers
+          python -m http.server 8765 --bind 127.0.0.1 --directory dist/beta > /tmp/marinecast-package.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8765/release.json
+          MARINECAST_URL=http://127.0.0.1:8765/ MARINECAST_VERIFY_BROWSER=1 python tests/verify_deployment.py
+      - name: Archive and hash review files
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+          public = Path("dist/beta")
+          assert json.loads((public / "release.json").read_bytes()) == {"version": "3.4.0"}
+          assert json.loads((public / "beta-config.json").read_bytes()) == {}
+          output = Path("deployment-package")
+          output.mkdir()
+          commit = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], text=True).strip()
+          package = output / f"MarineCast-3.4.0-{commit}-Cloudflare-Pages.zip"
+          files = {path.relative_to(public).as_posix(): path.read_bytes()
+                   for path in sorted(public.rglob("*")) if path.is_file()}
+          assert {"index.html", "_headers", "_worker.js", "release.json"} <= files.keys()
+          assert not any(name.startswith((".", "supabase/", "tests/", "infrastructure/", "docs/")) for name in files)
+          with ZipFile(package, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+              for name, contents in files.items():
+                  entry = ZipInfo(name, (2026, 11, 29, 0, 0, 0))
+                  entry.external_attr = 0o100644 << 16
+                  archive.writestr(entry, contents, compress_type=ZIP_DEFLATED, compresslevel=9)
+          with ZipFile(package) as archive:
+              assert archive.testzip() is None
+              assert {name: archive.read(name) for name in archive.namelist()} == files
+          checksum = hashlib.sha256(package.read_bytes()).hexdigest()
+          package.with_suffix(".zip.sha256").write_text(f"{checksum}  {package.name}\n")
+          print(f"Verified {package.name}: {checksum}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarineCast-3.4.0-reviewed-package
+          path: deployment-package/
+          if-no-files-found: error
+          retention-days: 14

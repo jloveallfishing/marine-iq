@@ -6,9 +6,19 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Private workspace locked | MarineCast</title>
 <link rel="stylesheet" href="./beta.css?v=3400">
+<script defer src="./vendor/tweetnacl/nacl-fast.min.js"></script>
+<script defer src="./marine-workspace.js?v=3400"></script>
+<script defer src="./beta-offline.js?v=3400"></script>
 </head>
 <body><main><section class="card narrow">
 <h1>Private workspace locked</h1>
-<p>Your saved fishing records remain encrypted. Reconnect and sign in to unlock them again.</p>
-<a href="./beta-auth.html">Go to MarineCast account</a>
+<p>Your saved records remain encrypted. If you prepared offline access in this browser, you can reopen the workspace before its lease expires.</p>
+<form id="offline-unlock" hidden>
+<label>MarineCast account password<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Unlock offline</button>
+</form>
+<button id="offline-device" type="button" hidden>Unlock offline with this device</button>
+<p id="offline-status" role="status"></p>
+<p><a href="./beta-auth.html">Go to MarineCast account</a></p>
+<p><a href="./?public-safety=1#alertsection">Official safety information</a></p>
 </section></main></body></html>

@@ -52,37 +52,85 @@ keeps conflicts available for review.
   clearing site storage. A protected cloud copy or a verified export can
   recover records independently of the old browser.
 
-## Activation gates and remaining implementation
+## Trusted browser and offline testing
 
-This candidate retains the 3.3.2 short session and offline window. The
-server-backed trusted browser session, 24-hour signed offline lease and
-server-side lost-browser revocation still need implementation before beta
-invitations. Do not persist a refresh token in localStorage or expand the
-existing client-controlled unlock window as a substitute. Keep current
-Supabase settings and deployment permissions unchanged while reviewing.
-Public safety, mandatory owner AAL2, backup policy and the existing manual
-Cloudflare deployment process remain in place.
+The review build is inert until trusted access is configured. For a separately
+approved protected staging test, apply only the new trusted-browser migration.
+The existing Supabase authentication, MFA, redirects and invitation settings
+stay in place. Use the same Wrangler manual upload process. The public build
+includes a Pages advanced-mode worker, with no embedded credentials.
 
-### Physical iPhone tests required
+Configure these settings on the staging worker only:
 
-1. In Safari and the installed Home Screen app on the oldest supported and
-   current iOS, measure scrypt time and memory. Exercise enrollment, Face ID,
-   passcode fallback, cancellation, missing PRF, backgrounding and a relaunch.
-   Confirm enrollment retains a usable password fallback.
-2. Use a legacy synthetic data copy. Migrate, stop at each write boundary,
-   retry the original passphrase, and verify encrypted record continuity.
-   Test password reset followed by recovery-code unlock. Restore to a
-   separate browser and a replacement device, then compare catch totals and
-   cloud revisions.
-3. After the server session and lease implementation, test force-quit, reboot,
-   normal cookie-based launch, revocation from another browser, and a real
-   24-hour airplane-mode cold-launch trip. Log retained and released fish,
-   test expiry, and verify sync resumes only after checking account status.
-4. Run online and offline account changes, suspension while offline,
-   reconnection with queued records, and proof that owner actions still
-   require MFA. Confirm official safety information is available to guests.
+- MARINECAST_ACCOUNT_ORIGIN with the exact protected HTTPS origin.
+- MARINECAST_SUPABASE_URL, MARINECAST_SUPABASE_PUBLIC_KEY and
+  MARINECAST_SUPABASE_SERVICE_KEY. The service key is a worker secret only,
+  never a Python build variable or a browser configuration value.
+- MARINECAST_SESSION_KEY as a random 32-byte AES key encoded in Base64URL.
+  MARINECAST_LEASE_PRIVATE_JWK and MARINECAST_LEASE_PUBLIC_JWK as a matching
+  P-256 keypair. The private key stays in worker secrets. Rotate the sealing
+  key by revoking old sessions and requiring sign-in before enabling the new
+  key. Key rotation does not delete encrypted fishing records.
+- Build the protected staging shell with the public Supabase URL and publishable
+  key and both MARINECAST_SIMPLIFIED_ACCESS_ENABLED=1 and
+  MARINECAST_TRUSTED_ACCESS_ENABLED=1. Keep existing invitation and email
+  controls. Confirm Cloudflare Access protects every associated hostname.
 
-The Linux matrix covers WebKit, Chromium, Chrome and Edge with synthetic
-fixtures. A separate Windows Edge job runs the account tests. Native Safari
-and installed physical iPhone testing require Apple hardware and are still
-manual gates.
+A customer who chooses **Stay signed in on this browser** receives an opaque
+30-day Secure, HttpOnly cookie. Only the worker and private server database
+state can restore the Supabase refresh token. The browser receives a short
+lived access token for permitted API calls. Sign out, revoke a browser in
+Account security, or reset the account password to invalidate trusted rows.
+The protected database operations consult those rows so a previously issued
+JWT cannot continue accessing backups. The owner dashboard uses the original
+short session and retains server-verified MFA.
+
+On a trusted browser, Account can issue a 24-hour P-256 signed offline lease
+after checking online status and ownership. Near the 30-day trusted browser
+expiry, sign in again before preparing a full trip. A cold offline launch
+can unlock using a device prompt or the same MarineCast password. Surfaced
+forecast and advisory values are labeled potentially outdated while offline.
+Reconnection verifies membership and the trusted session before retrying
+enabled cloud sync. Conflicts still require the user to choose a copy.
+There is no background sync guarantee when iOS has closed the app.
+
+Offline revocation cannot reach an already disconnected browser. Any valid
+remaining lease may still allow offline use. The browser clock and same-origin
+storage are not hardware-backed, and someone who can execute arbitrary code
+on that origin or use an already unlocked tab is outside this protection.
+The original local and cloud recovery limits still apply. Keep public safety
+links accessible independently of a private workspace.
+
+## Review, deployment and physical iPhone gates
+
+1. Review and approve PR #35 first. This preserves the 3.3.2 MFA fixes.
+   After that approval and merge, compare PR #36 against main and retarget
+   or rebase it if needed. Review and approve it separately. Keep both
+   unmerged during this review. A PR artifact does not publish anything.
+2. In GitHub Actions, open the successful MarineCast 3.4.0 review package run
+   and download MarineCast-3.4.0-reviewed-package. Extract the outer GitHub
+   ZIP. Verify the inner deployment ZIP with its .sha256 file before
+   extracting. The packaged beta-config.json is empty. Do not treat it as a
+   live connected build. Apply the protected staging configuration only
+   after approval. Manual Cloudflare upload still uses the extracted
+   dist/beta folder and the existing project settings.
+3. On the oldest supported and current physical iOS releases, independently
+   test Safari and the installed Home Screen app. Measure scrypt time and
+   memory. Exercise Face ID, device passcode, cancellation and missing PRF.
+   Verify one-tap device unlock works when a browser requires a gesture.
+4. Force-quit and reboot. Confirm normal online launches retain sign-in on a
+   trusted browser. Run a real 24-hour airplane-mode trip including a cold
+   launch, several catches, retained and released totals, expiry, and
+   reconnection. Check suspended and revoked accounts on a second device
+   while the phone is offline. Verify that pending catches remain encrypted
+   and are never uploaded before revalidation or across accounts.
+5. Test old vault migration interruption, original passphrase rollback,
+   expired Supabase sessions, password reset, revocation from a separate
+   browser, new-device cloud recovery, and cloud conflict preservation.
+   Confirm the offline forecast alert and public advisories work while
+   signed out. Verify owner actions continue requiring AAL2. Exercise the
+   actual GoTrue gateway and Cloudflare cookie/worker on protected staging.
+
+Automated WebKit and synthetic credentials cannot prove native Safari, Face
+ID or installed iPhone behavior. The physical tests and full hosted
+integration remain prerequisites for inviting beta users.

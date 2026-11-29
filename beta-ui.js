@@ -66,20 +66,23 @@
     return element;
   }
   const link = (text,href) => item('a',text,{href});
-  let client,config;
+  let client,config,trusted,baseAuth,baseClient;
   try {
     const connection = await MarineBeta.connect();
     if (!connection) throw new Error('Private beta account service is unavailable on this site.');
-    ({client,config} = connection);
+    ({client,config,trusted,baseAuth,baseClient} = connection);
   } catch {
     root.replaceChildren(card('Account service unavailable',
       item('p','Check your connection and try again. An already unlocked workspace can still open within its offline access window.'),
-      button('Retry connection',()=>location.reload()),item('p',''),link('Open MarineCast','./#overview')));
+      button('Retry connection',()=>location.reload()),item('p',''),link('Open offline workspace','./beta-locked.html')));
     root.removeAttribute('aria-busy');
     return;
   }
   root.removeAttribute('aria-busy');
-  const auth = client.auth;
+  let auth = client.auth;
+  const restoredClient=Boolean(baseAuth);
+  baseAuth ||= auth;
+  baseClient ||= client;
   const simplified = !ownerPage && config.simplifiedAccessEnabled === true;
   const rpc = async (name,args) => checked(await client.rpc(name,args));
   const bucket = client.storage.from('fish-photos');
@@ -100,6 +103,7 @@
     MarineWorkspace.revoke();
     try {
       sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem(storageKey+'-fallback');
       sessionStorage.removeItem(activationKey);
     } catch {}
   }
@@ -107,7 +111,7 @@
   window.addEventListener('storage',event => {
     if (event.key !== MarineBeta.signal) return;
     clearSession();
-    void auth.signOut({scope:'local'}).catch(() => {});
+    if(!trusted)void auth.signOut({scope:'local'}).catch(() => {});
     signedOut();
   });
   window.addEventListener('pagehide',clear);
@@ -117,9 +121,34 @@
     root.removeAttribute('aria-busy');
     const password = field('Password','password',{type:'password',autocomplete:'current-password'});
     const email = () => field('Email address','email',{type:'email',autocomplete:'email',maxLength:254});
-    const login = form([email(),password],'Sign in',async (data,element) => {
+    const options=[email(),password];
+    if(simplified&&trusted){
+      const choice=item('label','Stay signed in on this browser');
+      choice.prepend(item('input','',{name:'trust',type:'checkbox',style:'width:auto;min-height:auto'}));
+      options.push(choice,item('p','Choose this only on a private browser. You can revoke it later.',{className:'note'}));
+    }
+    const login = form(options,'Sign in',async (data,element) => {
       MarineWorkspace.revoke();
-      const session = await auth.signInWithPassword({email:data.get('email'),password:data.get('password')});
+      if(simplified&&trusted&&data.get('trust')){
+        const session=await trusted.login(data.get('email'),data.get('password'),'Trusted browser');
+        element.reset();
+        broadcast();
+        try {
+          if (MarineWorkspace.usesPassword(session.user.id)||!MarineWorkspace.exists(session.user.id)) {
+            await MarineWorkspace.unlockWithPassword(session.user.id,data.get('password'));
+            try {await trusted.prepare();} catch {}
+            location.assign('./#overview');
+            return;
+          }
+        } catch(error) {
+          location.replace('./beta-auth.html?workspace=locked');
+          return;
+        }
+        location.reload();
+        return;
+      }
+      if(trusted?.remembered())await trusted.logout();
+      const session = await baseAuth.signInWithPassword({email:data.get('email'),password:data.get('password')});
       if (session.error) {
         if (!navigator.onLine || session.error.name==='AuthRetryableFetchError' || session.error.status>=500) {
           throw Error('The sign-in service is unavailable. Check your connection and try again.');
@@ -144,16 +173,20 @@
           }
         }
       }
-      await render();
+      if(restoredClient){
+        sessionStorage.setItem(storageKey,JSON.stringify(session.data.session));
+        location.reload();
+      }
+      else await render();
     });
     const recovery = item('details');
     recovery.append(item('summary','Forgot your password?'),form([email()],'Request recovery link',async data => {
       if (!config.recoveryEnabled) throw new Error('Recovery email is unavailable on this site.');
-      await auth.resetPasswordForEmail(data.get('email'),{redirectTo:callback});
+      await baseAuth.resetPasswordForEmail(data.get('email'),{redirectTo:callback});
       message('If your account is eligible, you’ll receive a recovery link.');
     }));
     const section = card(ownerPage?'Owner sign-in':'Sign in',
-      item('p',ownerPage?'Owner access requires a verified account and authenticator code.':'Accounts are available by invitation during private beta.',{className:'note'}),login,recovery);
+      item('p',ownerPage?'Owner access requires a verified account and authenticator code.':'Accounts are available by invitation during private beta.',{className:'note'}),login,recovery,link('Official safety information','./?public-safety=1#alertsection'));
     section.classList.add('narrow');
     root.replaceChildren(section);
   }
@@ -162,7 +195,10 @@
     clear();
     message('Signing out…');
     MarineWorkspace.revoke();
-    const result = await auth.signOut({scope:'local'}).catch(error=>({error}));
+    let result;
+    if(trusted?.remembered()){
+      try {await trusted.logout();result={error:null};} catch(error){result={error};}
+    }else result=await baseAuth.signOut({scope:'local'}).catch(error=>({error}));
     clearSession();
     broadcast();
     signedOut();
@@ -178,6 +214,7 @@
         if (data.get('password')!==data.get('confirm')) throw new Error('Passwords do not match.');
         const user = checked(await auth.getUser()).user;
         if (user.id !== passwordFlow?.userId) throw new Error('The activation or recovery session has changed.');
+        if(config.trustedAccessEnabled)checked(await baseClient.rpc('beta_revoke_all_browsers'));
         checked(await auth.updateUser({password:data.get('password')}));
         await signOut();
         message('Password saved. Sign in with your new password.');
@@ -446,7 +483,11 @@
     return session;
   }
   async function confirmAccountPassword(user,password) {
-    const result=await auth.signInWithPassword({email:user.email,password});
+    if(trusted?.remembered()&&restoredClient){
+      await trusted.request('verify-password',{password});
+      return verifyWorkspaceAccount(user.id);
+    }
+    const result=await baseAuth.signInWithPassword({email:user.email,password});
     if(result.error||result.data?.session?.user?.id!==user.id) {
       throw Error('Account password could not be verified. Your saved records were kept.');
     }
@@ -461,7 +502,12 @@
     const pass=()=>field('Account password','password',{
       type:'password',minLength:12,maxLength:128,autocomplete:'current-password'
     });
-    const open=()=>location.assign('./#overview');
+    const open=async ()=>{
+      if(trusted?.remembered()&&MarineWorkspace.usesPassword(id)) {
+        try {await trusted.prepare();} catch {}
+      }
+      location.assign('./#overview');
+    };
 
     if(resumable) {
       controls.append(item('p','Your private workspace is still unlocked in this tab.',{className:'note'}),
@@ -493,6 +539,11 @@
             item('code',code,{className:'workspace-code'}));
         },'secondary'),shown);
       }
+      if(newUnlock&&trusted?.remembered())controls.append(button('Prepare 24-hour offline access',async ()=>{
+        await verifyWorkspaceAccount(id);
+        const expiry=await trusted.prepare();
+        message('Offline access is ready until '+dateLabel(new Date(expiry).toISOString())+'.');
+      },'secondary'));
       return controls;
     }
 
@@ -509,7 +560,7 @@
         const session=await verifyWorkspaceAccount(id);
         await MarineWorkspace.unlock(session,data.get('passphrase'));
         if(before!==generation){MarineWorkspace.revoke();return;}
-        open();
+        await open();
       }));
     }
 
@@ -518,14 +569,14 @@
       if(newUnlock&&MarineWorkspace.hasDevice(id)&&MarineWorkspace.canUseDevice()) {
         controls.append(button('Unlock with this device',async ()=>{
           await MarineWorkspace.unlockWithDevice(id,()=>verifyWorkspaceAccount(id));
-          open();
+          await open();
         }));
       }
       controls.append(form([pass()],'Unlock with account password',async (data,element)=>{
         await confirmAccountPassword(user,data.get('password'));
         await MarineWorkspace.unlockWithPassword(id,data.get('password'));
         element.reset();
-        open();
+        await open();
       }));
       if(newUnlock&&MarineWorkspace.hasRecovery(id)) {
         const recovery=item('details');
@@ -535,7 +586,7 @@
           await confirmAccountPassword(user,data.get('password'));
           await MarineWorkspace.recoverPassword(id,data.get('recovery'),data.get('password'));
           element.reset();
-          open();
+          await open();
         }));
         controls.append(recovery);
       }
@@ -553,13 +604,41 @@
     }
     return controls;
   }
+  function trustedControls(){
+    const panel=card('Account security',
+      item('p','Manage browser sessions. Revoking a browser blocks its online access immediately. An offline copy can remain accessible until its signed lease expires.',{className:'note'}));
+    const list=item('div');
+    panel.append(button('Show trusted browsers',async ()=>{
+      const browsers=await rpc('beta_trusted_browsers');
+      list.replaceChildren();
+      for(const browser of browsers){
+        const row=item('div','',{className:'record'});
+        row.append(item('p',browser.label+(browser.id===trusted.device()?' · This browser':'')),
+          item('p','Expires '+dateLabel(browser.expires_at),{className:'note'}),
+          button('Revoke browser',async ()=>{
+            if(!confirm('Revoke this browser’s access?'))return;
+            if(!await rpc('beta_revoke_browser',{browser:browser.id}))throw Error('This browser could not be revoked.');
+            if(browser.id===trusted.device())await signOut();
+            else {row.remove();message('Browser revoked.');}
+          },'secondary'));
+        list.append(row);
+      }
+      if(!browsers.length)list.append(item('p','No active trusted browsers.'));
+    },'secondary'),list);
+    return panel;
+  }
   async function render() {
     clear();
     const current = generation;
     root.setAttribute('aria-busy','true');
     root.append(item('p','Checking your account…'));
     try {
-      const session = checked(await auth.getSession()).session;
+      const response = await auth.getSession();
+      if(response.error?.status===401||response.error?.status===403) {
+        if(current===generation){clearSession();signedOut();}
+        return;
+      }
+      const session = checked(response).session;
       if (current !== generation) return;
       if (!session) {signedOut();return;}
       const account = await auth.getUser();
@@ -597,7 +676,9 @@
         const category = item('select','',{name:'category'});
         for (const value of ['Bug','Suggestion','Incorrect data']) category.append(item('option',value));
         const type = item('label','Report type'); type.append(category);
-        root.append(account,card('Send beta feedback',
+        root.append(account);
+        if(trusted)root.append(trustedControls());
+        root.append(card('Send beta feedback',
           item('p','Leave out contact details and fishing coordinates.',{className:'note'}),
           form([type,field('What happened?','description',{rows:4,maxLength:1600})],'Send feedback',async (data,element) => {
             await rpc('beta_submit_feedback',{category:data.get('category'),description:data.get('description').trim()});
@@ -626,9 +707,12 @@
     clear();
     const current = generation;
     try {
+      if(trusted?.remembered())await trusted.logout();
+      auth=baseAuth;
       const session = checked(await auth.verifyOtp({token_hash:token,type:flow})).session;
       if (current !== generation) return;
       if (!session?.user) throw new Error();
+      if(restoredClient)sessionStorage.setItem(storageKey,JSON.stringify(session));
       passwordFlow = {userId:session.user.id,type:flow};
       sessionStorage.setItem(activationKey,JSON.stringify(passwordFlow));
       broadcast();

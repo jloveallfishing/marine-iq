@@ -4,7 +4,7 @@
 
 - Add an opt-in single-password workspace flow, verified migration for existing vaults, and same-browser recovery codes.
 - Offer verified WebAuthn PRF wrapping on compatible devices with an account-password fallback.
-- Keep the existing session and offline policies while the server-backed trusted session and longer offline lease are prepared separately.
+- Add opt-in trusted browser sessions, browser revocation, signed 24-hour offline workspace access, and stale offline forecast notices.\n- Validate public deployment ZIPs and checksums in an artifact-only workflow. Hosted and physical iPhone verification remain beta gates.
 
 ## 3.3.2
 

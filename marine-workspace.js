@@ -4,6 +4,8 @@ window.MarineWorkspace = (() => {
   const signal = 'marinecast-beta-session-change';
   const unlockKey = 'marinecast-private-unlock';
   const base = 'marinecast-private:';
+  const trustedMarker = 'marinecast-trusted-browser';
+  const offlineKey = 'marinecast-offline-lease';
   const encoder = new TextEncoder(), decoder = new TextDecoder();
   const encode = bytes => {
     let value = '';
@@ -20,10 +22,14 @@ window.MarineWorkspace = (() => {
     try {return JSON.parse(sessionStorage.getItem(unlockKey));} catch {return null;}
   }
   function valid(ticket,session=readSession()) {
-    return validId(ticket?.id) && ticket.id===session?.user?.id &&
-      Number.isFinite(ticket.until) && Date.now()<ticket.until &&
-      Number.isFinite(session.expires_at) && Date.now()<session.expires_at*1000 &&
-      !!ticket.key && !sessionStorage.getItem(flowKey);
+    if(!validId(ticket?.id)||!Number.isFinite(ticket.until)||Date.now()>=ticket.until||
+      !ticket.key||sessionStorage.getItem(flowKey))return false;
+    if(session&&session.user?.id!==ticket.id)return false;
+    if(ticket.offline && localStorage.getItem(trustedMarker)==='active'){
+      return Date.now()>=ticket.earliest && readOfflineLease()?.token===ticket.offline;
+    }
+    return ticket.id===session?.user?.id &&
+      Number.isFinite(session.expires_at)&&Date.now()<session.expires_at*1000;
   }
   function open(id,key) {
     const path = name => scoped(id,name);
@@ -329,14 +335,83 @@ window.MarineWorkspace = (() => {
       } finally {key.fill(0);}
     });
   }
+  function readOfflineLease() {
+    try {return JSON.parse(localStorage.getItem(offlineKey));} catch {return null;}
+  }
+  const fromURL = value=>decode(value.replace(/-/g,'+').replace(/_/g,'/'));
+  async function verifyOfflineLease(value) {
+    try {
+      if(!value || typeof value.token!=='string'||value.token.length>2048)throw Error();
+      const parts=value.token.split('.');
+      if(parts.length!==2)throw Error();
+      const key=await crypto.subtle.importKey('jwk',value.key,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+      if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,fromURL(parts[1]),encoder.encode(parts[0]))) throw Error();
+      const data=JSON.parse(decoder.decode(fromURL(parts[0])));
+      const now=Date.now();
+      if(data.v!==1||data.aud!==location.origin||!validId(data.sub)||!validId(data.device)||
+        !Number.isSafeInteger(data.iat)||!Number.isSafeInteger(data.exp)||
+        data.exp<=data.iat||data.exp-data.iat>86400||now<data.iat*1000||now>=data.exp*1000||
+        now<(value.lastSeen||0)-60000)throw Error();
+      return data;
+    } catch {throw Error('Offline access expired or could not be verified. Reconnect to sign in.');}
+  }
+  async function saveOfflineLease(value,device) {
+    const scope=localStorage.getItem(signal);
+    const data=await verifyOfflineLease(value);
+    checkAccount(data.sub,scope);
+    if(!device||device!==data.device||localStorage.getItem(trustedMarker)!=='active')throw Error('The trusted browser changed.');
+    const raw=JSON.stringify({...value,lastSeen:Date.now()});
+    localStorage.setItem(offlineKey,raw);
+    if(localStorage.getItem(offlineKey)!==raw)throw Error('Offline access could not be saved.');
+    const saved=readTicket();
+    if(saved?.id===data.sub&&saved.key)installOfflineTicket(saved.id,decode(saved.key),value,data);
+    return data.exp*1000;
+  }
+  function clearOfflineLease() {
+    localStorage.removeItem(offlineKey);
+    if(readTicket()?.offline)revoke();
+  }
+  function installOfflineTicket(id,key,value,data) {
+    try {
+      sessionStorage.setItem(unlockKey,JSON.stringify({
+        id,key:encode(key),until:data.exp*1000,earliest:data.iat*1000,offline:value.token
+      }));
+    } finally {key.fill(0);}
+  }
+  async function unlockOffline(password) {
+    if(localStorage.getItem(trustedMarker)!=='active')throw Error('Prepare this browser online before going offline.');
+    const value=readOfflineLease();
+    const data=await verifyOfflineLease(value);
+    const existing=readSession();
+    if(existing&&existing.user?.id!==data.sub)throw Error('The account changed. Reconnect to sign in.');
+    const wrap=readWraps(data.sub);
+    if(!wrap)throw Error('No encrypted workspace is available in this browser.');
+    const key=password
+      ? await unwrap(data.sub,'password',await passwordKey(password,decode(wrap.password.salt)),wrap.password)
+      : wrap.device ? await unwrap(data.sub,'device',await deviceKey(wrap.device.credentialId,decode(wrap.device.salt)),wrap.device) : null;
+    if(!key)throw Error('Use your account password to unlock offline.');
+    try {
+      const current=await verifyOfflineLease(value);
+      if(!initialized(data.sub,key)||readOfflineLease()?.token!==value.token||
+        localStorage.getItem(trustedMarker)!=='active'||current.sub!==data.sub) {
+        throw Error('The offline workspace changed. Reconnect before opening it.');
+      }
+      localStorage.setItem(offlineKey,JSON.stringify({...value,lastSeen:Date.now()}));
+      installOfflineTicket(data.sub,key,value,data);
+    } finally {key.fill(0);}
+  }
   const isApp = Boolean(document.querySelector('meta[name="marinecast-version"]'));
   let ticket = readTicket();
   const session = readSession();
   let privateStore = null;
-  if (isApp && session && valid(ticket,session)) {
+  if (isApp && valid(ticket,session)) {
     try {privateStore=open(ticket.id,decode(ticket.key));} catch {}
   }
-  const guest = !isApp || (!session && !ticket);
+  let trustedBrowser=false;
+  try {trustedBrowser=localStorage.getItem(trustedMarker)==='active';} catch {}
+  const publicSafety=isApp&&new URLSearchParams(location.search).get('public-safety')==='1';
+  if(publicSafety)privateStore=null;
+  const guest = !isApp || publicSafety || (!session && !ticket && !trustedBrowser);
   let locking=false;
   function lock(reason,clearAuth=false) {
     if(locking)return;
@@ -344,6 +419,7 @@ window.MarineWorkspace = (() => {
     if (isApp) document.documentElement.style.display='none';
     revoke();
     const expiry=readSession()?.expires_at;
+    if(clearAuth&&['suspended','signed-out'].includes(reason))clearOfflineLease();
     if (clearAuth || (Number.isFinite(expiry) && expiry*1000<=Date.now())) {
       try {sessionStorage.removeItem(authKey);sessionStorage.removeItem(flowKey);} catch {}
     }
@@ -371,7 +447,9 @@ window.MarineWorkspace = (() => {
   function renew(session) {
     if (privateStore && session?.user?.id===ticket.id && current() &&
         Number.isFinite(session.expires_at) && session.expires_at*1000>Date.now()) {
-      ticket = {...ticket,until:lease(session.expires_at)};
+      const saved=readTicket();
+      if(saved.offline)return;
+      ticket = {...saved,until:lease(session.expires_at)};
       sessionStorage.setItem(unlockKey,JSON.stringify(ticket));
     }
   }
@@ -398,11 +476,28 @@ window.MarineWorkspace = (() => {
   }
   const initialSignal = (()=>{try{return localStorage.getItem(signal);}catch{return null;}})();
   function closeOnDevice() {
-    try {localStorage.setItem(signal,crypto.randomUUID());} catch {}
+    try {
+      if(localStorage.getItem(trustedMarker)==='active'){
+        localStorage.setItem(trustedMarker,'signed-out');
+        if(navigator.onLine)void fetch('/api/marinecast-account/logout',{
+          method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}',keepalive:true
+        }).catch(()=>{});
+      }
+      clearOfflineLease();
+      localStorage.setItem(signal,crypto.randomUUID());
+    } catch {}
     lock('signed-out',true);
   }
   return {storage,guest,current,renew,lock,change,unlock,revoke,closeOnDevice,
     unlockWithPassword,migratePassword,canUseDevice,enableDevice,unlockWithDevice,createRecoveryCode,recoverPassword,
+    saveOfflineLease,clearOfflineLease,unlockOffline,
+    offlineDeviceAvailable:()=>{
+      try {const lease=readOfflineLease();
+        const claims=JSON.parse(decoder.decode(fromURL(lease.token.split('.')[0])));
+        return Boolean(readWraps(claims.sub)?.device&&canUseDevice());
+      } catch{return false;}
+    },
+    offlineUntil:()=>readTicket()?.offline?readTicket().until:null,
     hasRecovery:id=>Boolean(readWraps(id)?.recovery),
     usesPassword:id=>Boolean(readWraps(id)),
     hasLegacy:id=>{const wrap=readWraps(id);return wrap?wrap.legacy!==false:Boolean(localStorage.getItem(scoped(id,'salt')));},

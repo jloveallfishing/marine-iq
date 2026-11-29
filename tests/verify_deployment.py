@@ -15,7 +15,7 @@ ASSETS = (
     ("sw.js", "sw.js"),
     ("release.json", "release.json"),
     *((name, name) for name in ("beta-auth.html", "beta-owner.html", "beta-locked.html", "beta-ui.js", "beta-client.js",
-                               "beta-config.json", "beta.css", "beta-photos.js", "vendor/supabase/supabase.js",
+                               "beta-config.json", "beta.css", "beta-photos.js", "beta-offline.js", "vendor/supabase/supabase.js",
                                "vendor/tweetnacl/nacl-fast.min.js", "vendor/tweetnacl/LICENSE",
                                "vendor/scrypt/scrypt.js", "vendor/scrypt/LICENSE")),
     ("marine-workspace.js","marine-workspace.js?v=3400"),
