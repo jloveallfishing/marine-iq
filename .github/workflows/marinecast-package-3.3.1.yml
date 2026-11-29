@@ -1,0 +1,63 @@
+name: MarineCast 3.3.1 deployment package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a439752c7f9f97bb071efd5508044e141d550848
+          persist-credentials: false
+      - name: Build and check the approved deployment package
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = a439752c7f9f97bb071efd5508044e141d550848
+          env -u MARINECAST_SUPABASE_URL -u MARINECAST_SUPABASE_PUBLIC_KEY \
+            -u MARINECAST_RECOVERY_ENABLED -u MARINECAST_INVITATIONS_ENABLED \
+            python3 scripts/build_public.py beta dist/beta
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+          source = Path("dist/beta")
+          assert json.loads((source / "release.json").read_bytes()) == {"version": "3.3.1"}
+          assert json.loads((source / "beta-config.json").read_bytes()) == {}
+          files = {path.relative_to(source).as_posix(): path.read_bytes()
+                   for path in sorted(source.rglob("*")) if path.is_file()}
+          assert len(files) == 50
+          assert {"index.html", "_headers", "sw.js", "release.json"} <= files.keys()
+          output = Path("deployment-package")
+          output.mkdir()
+          archive = output / "MarineCast-3.3.1-a439752-Cloudflare-Pages.zip"
+          with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=9) as zipped:
+              for name, data in files.items():
+                  info = ZipInfo(name, (2026, 11, 29, 0, 0, 0))
+                  info.external_attr = 0o100644 << 16
+                  zipped.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+          with ZipFile(archive) as zipped:
+              assert zipped.testzip() is None
+              assert {name: zipped.read(name) for name in zipped.namelist()} == files
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          approved = "eaf09d6a2e0395eda2bc60e1ab52a0d52d9d3d4c6f08185665bdacaaa4a3b834"
+          if digest != approved:
+              raise SystemExit(f"Package differs from the approved archive ({digest}).")
+          archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n")
+          print(f"Verified {archive.name} with SHA-256 {digest}")
+          PY
+      - name: Upload the ZIP and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarineCast-3.3.1-a439752-deployment
+          path: deployment-package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
