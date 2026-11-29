@@ -11,21 +11,22 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = (
     ("index.html", ""),
-    ("index.html", "index.html?v=3320"),
+    ("index.html", "index.html?v=3400"),
     ("sw.js", "sw.js"),
     ("release.json", "release.json"),
     *((name, name) for name in ("beta-auth.html", "beta-owner.html", "beta-locked.html", "beta-ui.js", "beta-client.js",
-                               "beta-config.json", "beta.css", "beta-photos.js", "vendor/supabase/supabase.js",
-                               "vendor/tweetnacl/nacl-fast.min.js", "vendor/tweetnacl/LICENSE")),
-    ("marine-workspace.js","marine-workspace.js?v=3320"),
-    ("marine-sync.js","marine-sync.js?v=3320"),
+                               "beta-config.json", "beta.css", "beta-photos.js", "beta-offline.js", "vendor/supabase/supabase.js",
+                               "vendor/tweetnacl/nacl-fast.min.js", "vendor/tweetnacl/LICENSE",
+                               "vendor/scrypt/scrypt.js", "vendor/scrypt/LICENSE")),
+    ("marine-workspace.js","marine-workspace.js?v=3400"),
+    ("marine-sync.js","marine-sync.js?v=3400"),
     ("marine-motion.js", "marine-motion.js?v=309"),
     ("marine-tiles.js", "marine-tiles.js?v=309"),
     ("marine-mpa.js", "marine-mpa.js?v=300"),
-    ("marine-data.js", "marine-data.js?v=3320"),
-    ("marine-catch.js", "marine-catch.js?v=3320"),
-    ("marine-rules.js", "marine-rules.js?v=3320"),
-    ("fishing-rules.json", "fishing-rules.json?v=3320"),
+    ("marine-data.js", "marine-data.js?v=3400"),
+    ("marine-catch.js", "marine-catch.js?v=3400"),
+    ("marine-rules.js", "marine-rules.js?v=3400"),
+    ("fishing-rules.json", "fishing-rules.json?v=3400"),
     *((path.relative_to(ROOT).as_posix(), path.relative_to(ROOT).as_posix())
       for path in sorted((ROOT / "assets/rules").glob("*.jpg"))),
     ("mpa-boundaries.geojson", "mpa-boundaries.geojson?v=28"),
@@ -91,7 +92,7 @@ def main():
     ])
     # Existing installed clients may be registered at the previous worker URL.
     major, minor, patch = map(int, release.split("."))
-    previous = f"{major}.{minor}.{patch - 1}" if patch else {"3.1.0": "3.0.11", "3.2.0": "3.1.6", "3.3.0": "3.2.2"}.get(release)
+    previous = f"{major}.{minor}.{patch - 1}" if patch else {"3.1.0": "3.0.11", "3.2.0": "3.1.6", "3.3.0": "3.2.2", "3.4.0": "3.3.2"}.get(release)
     if previous:
         expected.append(("sw.js?" + urlencode({"release": previous}), (ROOT / "sw.js").read_bytes()))
     deadline = time.monotonic() + 540

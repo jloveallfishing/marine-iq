@@ -1,10 +1,10 @@
-const RELEASE = '3.3.2';
-const CACHE = 'marine-iq-v3320';
-const INDEX = './index.html?v=3320';
-const RULES_SCRIPT = './marine-rules.js?v=3320';
-const RULES_DATA = './fishing-rules.json?v=3320';
+const RELEASE = '3.4.0';
+const CACHE = 'marine-iq-v3400';
+const INDEX = './index.html?v=3400';
+const RULES_SCRIPT = './marine-rules.js?v=3400';
+const RULES_DATA = './fishing-rules.json?v=3400';
 const SHELL = [INDEX, './marine-motion.js?v=309', './marine-tiles.js?v=309', './marine-mpa.js?v=300',
-  RULES_SCRIPT, RULES_DATA, './beta-locked.html', './beta.css?v=3320', './marine-workspace.js?v=3320', './marine-sync.js?v=3320', './vendor/tweetnacl/nacl-fast.min.js', './beta-photos.js?v=3320', './marine-catch.js?v=3320', './marine-data.js?v=3320',
+  RULES_SCRIPT, RULES_DATA, './beta-locked.html', './beta-offline.js?v=3400', './vendor/scrypt/scrypt.js', './beta.css?v=3400', './marine-workspace.js?v=3400', './marine-sync.js?v=3400', './vendor/tweetnacl/nacl-fast.min.js', './beta-photos.js?v=3400', './marine-catch.js?v=3400', './marine-data.js?v=3400',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png', './vendor/leaflet/images/marker-icon-2x.png',
   './vendor/leaflet/images/marker-shadow.png', './vendor/leaflet/images/layers.png',

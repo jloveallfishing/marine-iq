@@ -32,7 +32,7 @@
     auth:{
       getSession:async () => ok({session:read()}),
       getUser:async () => ok({user:read()?.user}),
-      signInWithPassword:async ({email,password}) => password === 'synthetic-password' ? ok({session:set(email)}) : fail('Denied'),
+      signInWithPassword:async ({email,password}) => password === (sessionStorage.getItem('synthetic-signin-password')||'synthetic-password') ? ok({session:set(email)}) : fail('Denied'),
       signOut:async () => {sessionStorage.removeItem(key);return ok(null);},
       verifyOtp:async ({token_hash,type}) => {
         window.syntheticCalls.push(type);

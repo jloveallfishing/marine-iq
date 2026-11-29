@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0 (review candidate)
+
+- Add an opt-in single-password workspace flow, verified migration for existing vaults, and same-browser recovery codes.
+- Offer verified WebAuthn PRF wrapping on compatible devices with an account-password fallback.
+- Add opt-in trusted browser sessions, browser revocation, signed 24-hour offline workspace access, and stale offline forecast notices.\n- Validate public deployment ZIPs and checksums in an artifact-only workflow. Hosted and physical iPhone verification remain beta gates.
+
 ## 3.3.2
 
 - Resume an interrupted authenticator setup or replace unfinished TOTP factors without touching verified authenticators.

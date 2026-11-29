@@ -42,13 +42,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.install == 'chromium'
         with:
-          name: marinecast-3.3.2-synthetic-screenshots
+          name: marinecast-3.4.0-synthetic-screenshots
           path: test-screenshots/
+
+  windows-edge-accounts:
+    name: Windows Edge account tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests/requirements.txt
+      - run: python -m playwright install msedge
+      - run: python -m unittest discover -s tests -p test_beta_accounts.py -v
+        env:
+          MARINECAST_BROWSER_CHANNEL: msedge
 
   publish:
     name: Publish GitHub Pages
     if: github.ref == 'refs/heads/main' && vars.MARINECAST_PAGES_MODE == 'actions'
-    needs: test
+    needs: [test, windows-edge-accounts]
     runs-on: ubuntu-latest
     concurrency:
       group: marinecast-pages-publish
@@ -76,9 +90,9 @@ jobs:
     name: Verify live deployment
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-          needs.test.result == 'success' &&
+          needs.test.result == 'success' && needs.windows-edge-accounts.result == 'success' &&
           (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
-    needs: [test, publish]
+    needs: [test, windows-edge-accounts, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
