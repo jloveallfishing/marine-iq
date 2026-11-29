@@ -19,36 +19,65 @@ Deno.serve(async (req) => {
   const bearer = req.headers.get("Authorization");
   if (!bearer?.startsWith("Bearer ")) return reply(401, "sign_in_required");
 
+  const rpc = (name: string, body: object, privileged = false) => fetch(endpoint + "/rest/v1/rpc/" + name, {
+    method: "POST", signal: AbortSignal.timeout(12000),
+    headers: {
+      apikey: privileged ? serviceKey : publicKey,
+      Authorization: privileged ? "Bearer " + serviceKey : bearer,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
   try {
     const signedIn = await fetch(endpoint + "/auth/v1/user", {
-      headers: { apikey: publicKey, Authorization: bearer },
+      signal: AbortSignal.timeout(12000), headers: { apikey: publicKey, Authorization: bearer },
     });
     if (!signedIn.ok) return reply(401, "sign_in_required");
-    const role = await fetch(endpoint + "/rest/v1/rpc/beta_membership", {
-      method: "POST",
-      headers: { apikey: publicKey, Authorization: bearer, "Content-Type": "application/json" },
-      body: "{}",
-    });
+    const user = await signedIn.json();
+    const role = await rpc("beta_membership", {});
     if (!role.ok || !(await role.json()).ownerMfa) return reply(403, "owner_mfa_required");
     if (Deno.env.get("BETA_INVITATIONS_ENABLED") !== "true") return reply(503, "invitations_disabled");
-    const { email } = await req.json();
-    if (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return reply(400, "invalid_email");
-    }
-    const audit = await fetch(endpoint + "/rest/v1/rpc/beta_owner_change", {
-      method: "POST",
-      headers: { apikey: publicKey, Authorization: bearer, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "invite-request", target: null }),
-    });
-    if (!audit.ok) return reply(403, "invitation_not_authorized");
+    const ttl = Number(Deno.env.get("BETA_INVITE_TTL_SECONDS"));
+    if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86400) return reply(503, "unconfigured");
+    let input;
+    try {
+      const raw = await req.text();
+      if (raw.length > 2048) return reply(400, "invalid_request");
+      input = JSON.parse(raw);
+    } catch { return reply(400, "invalid_request"); }
+    const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, "invalid_email");
+    if (!["send", "resend"].includes(input.action)) return reply(400, "invalid_request");
+    const resend = input.action === "resend";
+    if (!resend && (!["free", "lifetime", "dated"].includes(input.membership)
+        || (input.membership === "dated" && (typeof input.expiration !== "string"
+          || !Number.isFinite(Date.parse(input.expiration)) || Date.parse(input.expiration) <= Date.now()))
+        || (input.membership !== "dated" && input.expiration != null))) return reply(400, "invalid_membership");
+    const reservation = await rpc("beta_invitation_reserve", {
+      p_actor: user.id, p_email: email, p_resend: resend,
+      p_membership: resend ? null : input.membership,
+      p_expiration: !resend && input.membership === "dated" ? input.expiration : null,
+    }, true);
+    if (!reservation.ok) return reply(502, "invitation_unavailable");
+    const { code, attempt } = await reservation.json();
+    if (code !== "reserved") return reply(200, code);
     const inviteUrl = new URL(endpoint + "/auth/v1/invite");
-    inviteUrl.searchParams.set("redirect_to", new URL("/beta-auth.html", origin).href);
-    const invite = await fetch(inviteUrl, {
-      method: "POST",
-      headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    return invite.ok ? reply(200, "invite_requested") : reply(502, "invite_provider_failed");
+    inviteUrl.searchParams.set("redirect_to", new URL("/beta-auth.html?flow=invite", origin).href);
+    let outcome = "unknown";
+    try {
+      const invite = await fetch(inviteUrl, {
+        method: "POST", signal: AbortSignal.timeout(12000),
+        headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      outcome = invite.ok ? "submitted" : invite.status < 500 ? "failed" : "unknown";
+    } catch {
+      // A timed-out request may already have reached the provider. Do not retry it.
+    }
+    const completed = await rpc("beta_invitation_finish", {
+      p_email: email, p_attempt: attempt, p_result: outcome, p_ttl: ttl,
+    }, true);
+    return reply(200, completed.ok ? await completed.json() : "unknown");
   } catch {
     return reply(502, "invitation_unavailable");
   }

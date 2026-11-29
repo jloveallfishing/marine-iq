@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.3 — Private Beta Invitations and Onboarding
+
+- Prepare owner-MFA invitation management with free, lifetime Pro and dated Pro options, recipient deduplication, throttled resend and administrative audit history.
+- Use the existing Supabase SMTP path for branded invitations. A deliberate customer action verifies the link before password setup. Invitation delivery remains disabled by default.
+
 ## 3.4.2 — Reconnect Encrypted Workspaces
 
 - Reconnect a reset account password to an existing workspace after unlocking with the original passphrase, a saved recovery code, or an enrolled device.

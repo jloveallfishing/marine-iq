@@ -25,8 +25,25 @@ jobs:
           done
           cat supabase/tests/bootstrap.sql supabase/migrations/20261128000[1-3]00_*.sql \
               supabase/tests/upgrade-trusted-browsers.sql supabase/migrations/20261128000400_trusted_browsers.sql \
-              supabase/tests/verify-trusted-browser-upgrade.sql supabase/tests/policies.sql supabase/tests/dashboard.sql supabase/tests/sync.sql supabase/tests/account-isolation.sql supabase/tests/trusted-browsers.sql |
+              supabase/tests/verify-trusted-browser-upgrade.sql supabase/tests/policies.sql supabase/tests/dashboard.sql supabase/tests/sync.sql supabase/tests/account-isolation.sql supabase/tests/trusted-browsers.sql supabase/migrations/20261128000500_beta_invitations.sql supabase/tests/invitations.sql |
             docker exec -i marinecast-policy-tests psql -U postgres -v ON_ERROR_STOP=1
+      - name: Verify concurrent invitation reservations
+        run: |
+          set -euo pipefail
+          database() { docker exec -i marinecast-policy-tests psql -qAt -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          owner=00000000-0000-4000-8000-000000000097
+          second_owner=00000000-0000-4000-8000-000000000098
+          database -c "insert into auth.users(id) values ('$owner'),('$second_owner'); update marinecast_private.accounts set is_owner=true where user_id in ('$owner','$second_owner')"
+          sql="select public.beta_invitation_reserve"
+          database -c "$sql('$owner','Concurrent@example.invalid',false,'free',null)->>'code'" >/tmp/reservation-first &
+          first=$!
+          database -c "$sql('$second_owner','concurrent@example.invalid',false,'free',null)->>'code'" >/tmp/reservation-second &
+          second=$!
+          wait "$first"
+          wait "$second"
+          diff <(printf 'invitation_exists\nreserved\n') <(sort /tmp/reservation-first /tmp/reservation-second)
+      - name: Verify Supabase Auth tokens and email with isolated Mailpit
+        run: bash supabase/tests/run-invite-auth.sh
       - name: Stage public beta assets
         run: python scripts/build_public.py beta dist/beta
       - uses: actions/upload-artifact@v4

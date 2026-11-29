@@ -236,7 +236,8 @@
     const password = field('New password','password',{type:'password',minLength:12,maxLength:128,autocomplete:'new-password'});
     const confirm = field('Confirm password','confirm',{type:'password',minLength:12,maxLength:128,autocomplete:'new-password'});
     const section = card(passwordFlow.type==='invite'?'Activate your invitation':'Reset your password',
-      item('p','Use at least 12 characters. To reopen an existing encrypted workspace on this device, keep its original passphrase or workspace recovery code. Synced backups stay with your account.'),
+      item('p',passwordFlow.type==='invite'?'Use at least 12 characters. This password also unlocks your private workspace.':
+        'Use at least 12 characters. To reopen an existing encrypted workspace on this device, keep its original passphrase or workspace recovery code. Synced backups stay with your account.'),
       form([password,confirm],'Save password',async data => {
         if (data.get('password')!==data.get('confirm')) throw new Error('Passwords do not match.');
         const user = checked(await auth.getUser()).user;
@@ -363,13 +364,64 @@
       await render();
       message('Account updated.');
     };
-    const invites = card('Invite a friend',config.invitationsEnabled
-      ? form([field('Email address','email',{type:'email',maxLength:254})],'Send invitation',async data => {
-        checked(await client.functions.invoke('beta-admin',{body:{email:data.get('email')}}));
+    const invites = card('Invite a friend');
+    if(config.invitationsEnabled && config.simplifiedAccessEnabled) {
+      const membership = item('select','',{name:'membership'});
+      for(const [value,label] of [['free','Free'],['lifetime','Complimentary Pro for life'],['dated','Complimentary Pro until a date']]) {
+        membership.append(item('option',label,{value}));
+      }
+      const type = item('label','Invitation membership');
+      type.append(membership);
+      const expiry = field('Pro expiration date','expiry',{type:'date',required:false});
+      expiry.hidden=true;
+      membership.onchange = ()=>{
+        const dated=membership.value==='dated';
+        expiry.hidden=!dated;
+        expiry.querySelector('input').required=dated;
+      };
+      async function sendInvitation(body) {
+        const result=checked(await client.functions.invoke('beta-admin',{body}));
+        const messages={
+          submitted:'Invitation submitted to the email provider.',
+          invitation_exists:'An invitation already exists. Review its status below before resending.',
+          existing_account:'This address already belongs to an account that cannot be invited.',
+          invitation_missing:'This invitation is no longer available.',
+          rate_limited:'Invitation limit reached. Wait before trying again.',
+          failed:'The provider rejected the invitation. Check its status before resending.',
+          unknown:'The provider outcome could not be confirmed. Check status before resending.'
+        };
         await render();
-        message('Invitation request accepted.');
-      })
-      : item('p','Invitation delivery is disabled on this site.'));
+        message(messages[result.code]||'The invitation could not be processed.',result.code!=='submitted');
+      }
+      invites.append(form([field('Email address','email',{type:'email',maxLength:254}),type,expiry],
+        'Send invitation',data=>sendInvitation({
+          action:'send',email:data.get('email'),membership:data.get('membership'),
+          expiration:data.get('membership')==='dated'?pacificEnd(data.get('expiry')):null
+        })));
+      try {
+        const records=await rpc('beta_owner_invitations');
+        invites.append(item('h3','Invitation status'),button('Refresh invitation status',render,'secondary'));
+        if(!records.length)invites.append(item('p','No invitations sent.'));
+        for(const invitation of records) {
+          const entry=item('div','',{className:'record'});
+          entry.append(item('strong',invitation.email),item('p',invitation.state+
+            (invitation.state==='Pending'&&invitation.token_expires_at?' · Link expires '+dateLabel(invitation.token_expires_at):'')),
+            item('p',invitation.membership==='lifetime'?'Complimentary Pro for life':
+              invitation.membership==='dated'?'Complimentary Pro until '+dateLabel(invitation.membership_expires_at):'Free',
+            {className:'note'}));
+          if(['Pending','Expired','Failed','Unconfirmed'].includes(invitation.state)) {
+            entry.append(button('Resend invitation',async ()=>{
+              if(confirm('Send a fresh invitation to '+invitation.email+'?')) {
+                await sendInvitation({action:'resend',email:invitation.email});
+              }
+            },'secondary'));
+          }
+          invites.append(entry);
+        }
+      } catch {
+        invites.replaceChildren(item('h2','Invite a friend'),item('p','Invitation status is unavailable. Check staging configuration.'));
+      }
+    } else invites.append(item('p','Invitation delivery is disabled on this site.'));
     const accounts = card('Manage accounts');
     if (!rows.length) accounts.append(item('p','No participant accounts.'));
     for (const row of rows) {
@@ -791,12 +843,12 @@
     const query = url.searchParams;
     const value = name => fragment.get(name) ?? query.get(name);
     const flow = value('type') || query.get('flow');
-    const token = value('token_hash');
+    const token = flow==='invite'?fragment.get('token_hash'):value('token_hash');
     const access = fragment.get('access_token');
     const refresh = fragment.get('refresh_token');
     const code = value('code');
     const rejected = value('error') || value('error_code');
-    if (ownerPage || (!rejected && !token && !access && !code && flow!=='recovery')) {
+    if (ownerPage || (!rejected && !token && !access && !code && !['invite','recovery'].includes(flow))) {
       await render();
       return;
     }
@@ -804,31 +856,45 @@
     const current = generation;
     passwordFlow = null;
     sessionStorage.removeItem(activationKey);
-    try {
-      if (rejected || !['invite','recovery'].includes(flow)) throw Error();
-      let result;
-      if (token) result = await baseAuth.verifyOtp({token_hash:token,type:flow});
-      else if (access && refresh && fragment.get('type')==='recovery') {
-        result = await baseAuth.setSession({access_token:access,refresh_token:refresh});
-      } else if (code && flow==='recovery') result = await baseAuth.exchangeCodeForSession(code);
-      else throw Error();
-      const session = checked(result).session;
-      const user = checked(await baseAuth.getUser()).user;
-      if (current !== generation) return;
-      if (!session?.user || user?.id!==session.user.id) throw Error();
-      MarineWorkspace.revoke();
-      auth=baseAuth;
-      passwordFlow = {userId:user.id,type:flow};
-      sessionStorage.setItem(activationKey,JSON.stringify(passwordFlow));
-      broadcast();
-      passwordScreen();
-    } catch {
-      if (current !== generation) return;
-      if (flow==='invite') {
-        signedOut();
-        message('This invitation is invalid or expired. Ask the owner for a new invitation.',true);
-      } else recoveryProblem();
+    async function verify() {
+      try {
+        if (rejected || !['invite','recovery'].includes(flow)) throw Error();
+        let result;
+        if (token) result = await baseAuth.verifyOtp({token_hash:token,type:flow});
+        else if (access && refresh && fragment.get('type')==='recovery') {
+          result = await baseAuth.setSession({access_token:access,refresh_token:refresh});
+        } else if (code && flow==='recovery') result = await baseAuth.exchangeCodeForSession(code);
+        else throw Error();
+        const session = checked(result).session;
+        const user = checked(await baseAuth.getUser()).user;
+        if (current !== generation) return;
+        if (!session?.user || user?.id!==session.user.id) throw Error();
+        MarineWorkspace.revoke();
+        auth=baseAuth;
+        passwordFlow = {userId:user.id,type:flow};
+        sessionStorage.setItem(activationKey,JSON.stringify(passwordFlow));
+        broadcast();
+        passwordScreen();
+      } catch {
+        if (current !== generation) return;
+        if (flow==='invite') {
+          signedOut();
+          message('This invitation is invalid, expired, or already used. Sign in if you have a password, or ask the owner for a new invitation.',true);
+        } else recoveryProblem();
+      }
     }
+    if(flow==='invite' && token && !rejected) {
+      if(!config.invitationsEnabled || !simplified) {
+        signedOut();
+        message('Invitation activation is disabled on this site.',true);
+        return;
+      }
+      root.replaceChildren(card('Activate your invitation',
+        item('p','Continue to verify your invitation and choose a MarineCast password.'),
+        button('Continue to password setup',verify),link('Back to sign-in','./beta-auth.html')));
+      return;
+    }
+    await verify();
   }
 
   if(passwordFlow)auth=baseAuth;
