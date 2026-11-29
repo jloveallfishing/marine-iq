@@ -24,6 +24,9 @@
     const owner = session?.user.email === 'owner@example.invalid';
     return {session,owner,ownerMfa:owner && session.aal==='aal2'};
   };
+  const factors = () => JSON.parse(sessionStorage.getItem('test-factors') ||
+    '[{"id":"totp","factor_type":"totp","status":"verified"}]');
+  const saveFactors = value => sessionStorage.setItem('test-factors',JSON.stringify(value));
   window.syntheticCalls = [];
   window.supabase = {createClient: () => ({
     auth:{
@@ -38,8 +41,24 @@
       resetPasswordForEmail:async () => {window.syntheticCalls.push('recovery-request');return ok(null);},
       updateUser:async () => {window.syntheticCalls.push('password-save');return ok({user:read().user});},
       mfa:{
-        listFactors:async () => ok({totp:[{id:'totp',status:'verified'}]}),
-        challengeAndVerify:async ({code}) => code==='123456' ? ok(set(read().user.email,'aal2')) : fail('Code invalid')
+        listFactors:async () => ok({all:factors(),totp:factors().filter(factor=>factor.status==='verified')}),
+        getAuthenticatorAssuranceLevel:async () => ok({currentLevel:read().aal}),
+        enroll:async () => {
+          const factor={id:'replacement',factor_type:'totp',status:'unverified'};
+          saveFactors([...factors(),factor]);
+          return ok({...factor,totp:{secret:'SYNTHETIC-SETUP-KEY'}});
+        },
+        unenroll:async ({factorId}) => {
+          if (factors().find(factor=>factor.id===factorId)?.status==='verified') throw Error('Verified factor deletion attempted');
+          window.syntheticCalls.push('unenroll:'+factorId);
+          saveFactors(factors().filter(factor=>factor.id!==factorId));
+          return ok({});
+        },
+        challengeAndVerify:async ({code,factorId}) => {
+          if (code!=='123456'||!factors().some(factor=>factor.id===factorId)) return fail('Code invalid');
+          saveFactors(factors().map(factor=>factor.id===factorId?{...factor,status:'verified'}:factor));
+          return ok(set(read().user.email,'aal2'));
+        }
       }
     },
     rpc:async (name,args={}) => {
