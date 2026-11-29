@@ -56,6 +56,12 @@ keeps conflicts available for review.
 
 The review build is inert until trusted access is configured. For a separately
 approved protected staging test, apply only the new trusted-browser migration.
+Confirm that staging already has the backup revision column, the
+beta_owner_directory() RPC and the beta_save_backup(bigint, jsonb) RPC.
+If the trusted_browsers table already exists, verify the installed migration
+before proceeding. Apply migration 20261128000400_trusted_browsers.sql in a
+single transaction. It enables RLS on the new table and has no backfill or
+reset step. Keep marinecast_private outside the exposed API schemas.
 The existing Supabase authentication, MFA, redirects and invitation settings
 stay in place. Use the same Wrangler manual upload process. The public build
 includes a Pages advanced-mode worker, with no embedded credentials.
@@ -103,10 +109,8 @@ links accessible independently of a private workspace.
 
 ## Review, deployment and physical iPhone gates
 
-1. Review and approve PR #35 first. This preserves the 3.3.2 MFA fixes.
-   After that approval and merge, compare PR #36 against main and retarget
-   or rebase it if needed. Review and approve it separately. Keep both
-   unmerged during this review. A PR artifact does not publish anything.
+1. PR #35 has landed on main. Review draft PR #36 against main separately.
+   A PR artifact does not publish anything.
 2. In GitHub Actions, open the successful MarineCast 3.4.0 review package run
    and download MarineCast-3.4.0-reviewed-package. Extract the outer GitHub
    ZIP. Verify the inner deployment ZIP with its .sha256 file before
