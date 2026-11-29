@@ -59,10 +59,17 @@ audit](BETA-INFRASTRUCTURE.md#external-request-audit) gives the request inventor
   in the account workspace before enabling account-password unlock. Keep
   the original workspace passphrase. After upgrading, sign in again,
   unlock with the original passphrase, then enable account-password unlock.
-  After an email reset, reopen a password-encrypted workspace on the same
-  browser with its saved recovery code or original passphrase where available.
-  Synced backups can also be restored after signing in. A password reset
-  cannot recover unsynced encrypted records without an existing unlock method.
+  After an email reset, sign in with the new password and open **Recover
+  this workspace**. Enter the saved recovery code from this browser, or
+  unlock with the original workspace passphrase and choose **Reconnect
+  account password**. If an enrolled device can still unlock the workspace,
+  unlock it and return to Account to reconnect the new password.
+- With no available unlock method, use **Recover from a cloud backup** on
+  Account to download the last synced copy. Keep the file private. In a
+  separate browser or profile, sign in, then import the file in **Settings →
+  Data backup & restore** and review the preview. Keep the original browser’s
+  encrypted workspace. Recovery does not overwrite cloud data, and records
+  that never synced still need an existing unlock method or prior export.
 - Apply the 3.2.2 and 3.3.0 migrations, provision the owner through controlled
   database access and enroll TOTP. Verify the database denies RPC requests from
   non-owners and AAL1 owners. Active testers are confirmed, non-suspended

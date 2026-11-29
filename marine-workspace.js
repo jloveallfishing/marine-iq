@@ -201,7 +201,11 @@ window.MarineWorkspace = (() => {
       let key;
       try {
         if(value) {
-          key=await unwrap(id,'password',await passwordKey(password,decode(value.password.salt)),value.password);
+          const wrappingKey=await passwordKey(password,decode(value.password.salt));
+          try {key=await unwrap(id,'password',wrappingKey,value.password);}
+          catch {
+            throw Error('This password cannot open the saved workspace. Use its recovery code or original passphrase, if available. Existing records were kept.');
+          }
         } else {
           if(Object.keys(localStorage).some(name=>name.startsWith(scoped(id,'')))) {
             throw Error('Existing workspace records were found and have been kept.');
@@ -219,16 +223,19 @@ window.MarineWorkspace = (() => {
       } finally {key?.fill(0);}
     });
   }
-  async function migratePassword(id,password) {
+  async function reconnectPassword(id,password) {
     const expectedSignal=localStorage.getItem(signal);
     return serialized(id,async ()=>{
       const session=checkAccount(id,expectedSignal);
       const saved=readTicket();
-      if(!valid(saved,session)||saved.id!==id||readWraps(id))throw Error('Unlock the existing workspace first.');
+      if(!valid(saved,session)||saved.id!==id)throw Error('Unlock the existing workspace first.');
+      const expected=localStorage.getItem(scoped(id,wrapperName));
+      const existing=readWraps(id);
+      if(!existing && !localStorage.getItem(scoped(id,'salt')))throw Error('No saved workspace was found.');
       const key=decode(saved.key);
       try {
         if(!initialized(id,key))throw Error('The workspace could not be verified.');
-        await savePassword(id,key,password,{legacy:true},null,expectedSignal);
+        await savePassword(id,key,password,existing??{legacy:true},expected,expectedSignal);
       } finally {key.fill(0);}
     });
   }
@@ -327,7 +334,10 @@ window.MarineWorkspace = (() => {
       const value=readWraps(id);
       if(!value?.recovery)throw Error('No recovery code was enrolled on this browser.');
       const expected=localStorage.getItem(scoped(id,wrapperName));
-      const key=await unwrap(id,'recovery',await recoveryKey(code),value.recovery);
+      const wrappingKey=await recoveryKey(code);
+      let key;
+      try {key=await unwrap(id,'recovery',wrappingKey,value.recovery);}
+      catch {throw Error('That recovery code could not open this workspace. Use the code saved from this browser.');}
       try {
         if(!initialized(id,key))throw Error('Recovery could not verify the saved workspace.');
         await savePassword(id,key,newPassword,value,expected,expectedSignal);
@@ -489,7 +499,7 @@ window.MarineWorkspace = (() => {
     lock('signed-out',true);
   }
   return {storage,guest,current,renew,lock,change,unlock,revoke,closeOnDevice,
-    unlockWithPassword,migratePassword,canUseDevice,enableDevice,unlockWithDevice,createRecoveryCode,recoverPassword,
+    unlockWithPassword,reconnectPassword,canUseDevice,enableDevice,unlockWithDevice,createRecoveryCode,recoverPassword,
     saveOfflineLease,clearOfflineLease,unlockOffline,
     offlineDeviceAvailable:()=>{
       try {const lease=readOfflineLease();

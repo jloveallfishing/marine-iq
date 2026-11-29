@@ -36,7 +36,7 @@
       signOut:async () => {sessionStorage.removeItem(key);return ok(null);},
       verifyOtp:async ({token_hash,type}) => {
         window.syntheticCalls.push(type);
-        return token_hash==='synthetic-valid' ? ok({session:set('invited@example.invalid')}) : fail('Expired');
+        return token_hash==='synthetic-valid' ? ok({session:set(sessionStorage.getItem('synthetic-recovery-account')||'invited@example.invalid')}) : fail('Expired');
       },
       resetPasswordForEmail:async (_email,{redirectTo}) => {
         window.syntheticCalls.push('recovery-request',redirectTo);
@@ -98,7 +98,15 @@
       }
       return ok(null);
     },
-    from:()=>({select:()=>({maybeSingle:async()=>ok((await window.syntheticBackup?.('read',read().user.id,{}))??null)})}),
+    from:()=>({select:()=>{
+      const maybeSingle=async()=>ok((await window.syntheticBackup?.('read',read().user.id,{}))??null);
+      return {maybeSingle,eq:(_column,id)=>({maybeSingle:async()=>{
+        if(read()?.user.id!==id) return fail('Access denied');
+        const result=await maybeSingle();
+        if(result.data)result.data={user_id:id,...result.data};
+        return result;
+      }})};
+    }}),
     storage:{from:()=>({
       upload:async () => current().ownerMfa ? ok(null):fail('Forbidden'),
       createSignedUrl:async () => ok({signedUrl:'https://supabase.example.invalid/sample.jpg'}),

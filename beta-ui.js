@@ -141,7 +141,7 @@
             return;
           }
         } catch(error) {
-          location.replace('./beta-auth.html?workspace=locked');
+          location.replace('./beta-auth.html?workspace=password-recovery');
           return;
         }
         location.reload();
@@ -215,7 +215,7 @@
     checked(await accountAuth.updateUser({password}));
     await accountAuth.signOut({scope:'local'}).catch(()=>{});
     await signOut();
-    message('Password saved. Sign in with your new password.');
+    message('Password saved. Sign in with your new password. If your workspace stays locked, follow the recovery options on the Account page.');
   }
 
   async function signOut() {
@@ -554,18 +554,27 @@
     if(resumable) {
       controls.append(item('p','Your private workspace is still unlocked in this tab.',{className:'note'}),
         link('Resume private workspace','./#overview'));
-      if(simplified&&existing&&!newUnlock) {
-        controls.append(form([pass()],'Enable account-password unlock',async (data,element)=>{
+      if(newUnlock||(simplified&&existing)) {
+        const reconnect = form([pass()],newUnlock?'Reconnect account password':'Enable account-password unlock',async (data,element)=>{
           if(data.get('password').length<12) {
-            controls.querySelector('details[data-password-upgrade]').open=true;
+            const upgrade=controls.querySelector('details[data-password-upgrade]');
+            if(upgrade)upgrade.open=true;
             throw Error('Upgrade your account password below before enabling password unlock.');
           }
           await confirmAccountPassword(user,data.get('password'));
-          await MarineWorkspace.migratePassword(id,data.get('password'));
+          await MarineWorkspace.reconnectPassword(id,data.get('password'));
           element.reset();
           await render();
-          message('Account-password unlock is ready. Your original workspace passphrase still works.');
-        }));
+          message(existing?'Account-password unlock is ready. Your original workspace passphrase still works.':
+            'Account-password unlock is ready. Your saved records and recovery code were kept.');
+        });
+        if(newUnlock) {
+          const changed=item('details');
+          changed.dataset.passwordReconnect='';
+          changed.append(item('summary','Changed or reset your password?'),
+            item('p','Reconnect your new password to this already unlocked workspace. Your fishing records stay in place.'),reconnect);
+          controls.append(changed);
+        } else controls.append(reconnect);
       }
       if(simplified&&newUnlock&&MarineWorkspace.canUseDevice()&&!MarineWorkspace.hasDevice(id)) {
         controls.append(button('Enable device unlock',async ()=>{
@@ -593,20 +602,25 @@
       return controls;
     }
 
-    function addLegacy() {
+    function addLegacy(parent=controls,recovering=false) {
       const fields=[field(existing?'Workspace passphrase':'Choose a workspace passphrase','passphrase',{
         type:'password',minLength:12,maxLength:128,autocomplete:existing?'current-password':'new-password'
       })];
       if(!existing)fields.push(field('Confirm workspace passphrase','confirm',{
         type:'password',minLength:12,maxLength:128,autocomplete:'new-password'
       }));
-      controls.append(form(fields,existing?'Unlock private workspace':'Create private workspace',async data=>{
+      parent.append(form(fields,recovering?'Unlock with original passphrase':
+        existing?'Unlock private workspace':'Create private workspace',async data=>{
         if(!existing&&data.get('passphrase')!==data.get('confirm'))throw Error('Workspace passphrases do not match.');
         const before=generation;
         const session=await verifyWorkspaceAccount(id);
         await MarineWorkspace.unlock(session,data.get('passphrase'));
         if(before!==generation){MarineWorkspace.revoke();return;}
-        await open();
+        if(recovering) {
+          await render();
+          document.querySelector('details[data-password-reconnect]')?.setAttribute('open','');
+          message('Workspace unlocked. Enter your new account password to restore single-password access.');
+        } else await open();
       }));
     }
 
@@ -624,9 +638,12 @@
         element.reset();
         await open();
       }));
-      if(newUnlock&&MarineWorkspace.hasRecovery(id)) {
+      if(newUnlock) {
         const recovery=item('details');
-        recovery.append(item('summary','Recover this workspace'),form([
+        recovery.open=workspaceReason==='password-recovery';
+        recovery.append(item('summary','Recover this workspace'),
+          item('p','After a password reset, use a recovery code or the original workspace passphrase to reopen this browser’s encrypted records.'));
+        if(MarineWorkspace.hasRecovery(id)) recovery.append(form([
           pass(),field('Workspace recovery code','recovery',{type:'password',maxLength:60,autocomplete:'off'})
         ],'Recover workspace',async (data,element)=>{
           await confirmAccountPassword(user,data.get('password'));
@@ -634,14 +651,15 @@
           element.reset();
           await open();
         }));
+        if(existing) {
+          const fallback=item('details');
+          fallback.append(item('summary','Use original workspace passphrase'));
+          addLegacy(fallback,true);
+          recovery.append(fallback);
+        }
+        if(!existing&&!MarineWorkspace.hasRecovery(id)) recovery.append(item('p',
+          'If device unlock is available, use it and return here to reconnect your password. Otherwise use a synced cloud backup on a different browser. Keep this browser’s encrypted copy.'));
         controls.append(recovery);
-      }
-      if(existing) {
-        const fallback=item('details');
-        fallback.append(item('summary','Use original workspace passphrase'));
-        controls.append(fallback);
-        addLegacy();
-        fallback.append(controls.lastChild);
       }
     } else {
       controls.append(item('p',existing?'Unlock your encrypted fishing records on this device.':
@@ -649,6 +667,32 @@
       addLegacy();
     }
     return controls;
+  }
+  function cloudRecovery(user) {
+    const panel=item('details');
+    panel.append(item('summary','Recover from a cloud backup'),
+      item('p','If you previously enabled cloud sync, you can download the last saved copy. Keep this browser’s records. In a different browser or profile, sign in with your new password and open Settings → Data backup & restore. Choose the downloaded file and review the restore preview before saving.'),
+      item('p','A backup file contains private fishing locations and trip history. Keep it somewhere private.',{className:'note'}),
+      button('Download last synced backup',async ()=>{
+        const current=generation;
+        await verifyWorkspaceAccount(user.id);
+        const row=checked(await client.from('fishing_backups').select('user_id,backup,revision')
+          .eq('user_id',user.id).maybeSingle());
+        await verifyWorkspaceAccount(user.id);
+        if(current!==generation)return;
+        if(!row)throw Error('No synced backup was found for this account. Keep this browser’s encrypted copy and check for a previous export.');
+        if(row.user_id!==user.id||row.backup?.format!=='marinecast-backup'||row.backup.version!==2||
+            !Number.isSafeInteger(row.revision)||row.revision<1)throw Error('This cloud backup could not be verified.');
+        const url=URL.createObjectURL(new Blob([JSON.stringify(row.backup,null,2)],{type:'application/json'}));
+        const download=link('',url);
+        download.download='marinecast-recovery-backup.json';
+        document.body.append(download);
+        download.click();
+        download.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        message('Cloud backup downloaded. The cloud copy and this browser’s records are unchanged.');
+      },'secondary'));
+    return panel;
   }
   function trustedControls(){
     const panel=card('Account security',
@@ -716,7 +760,7 @@
         const account = card(user.email || 'Signed in',
           item('p',membership.pro?'Complimentary Pro'+(membership.expiresAt?' until '+dateLabel(membership.expiresAt):' · Lifetime'):'Active beta tester'),
           item('p','Anonymous records stay separate. You can review an import from Settings after unlocking.',{className:'note'}),
-          workspaceControls(user),item('div','',{className:'actions'}));
+          workspaceControls(user),cloudRecovery(user),item('div','',{className:'actions'}));
         account.lastChild.append(button('Sign out',signOut,'secondary'),button('Switch account',signOut,'secondary'));
         if (membership.owner) account.lastChild.append(link('Owner dashboard','./beta-owner.html'));
         const category = item('select','',{name:'category'});
@@ -791,6 +835,7 @@
   window.addEventListener('hashchange',() => {void processLink(new URL(location.href));});
   await processLink(initialLink);
   const lockMessages={
+    'password-recovery':'Your account is signed in. If you reset your password, use the workspace recovery options below to reopen your saved records.',
     locked:'Your private workspace is locked. Reconnect and unlock it to continue.',
     expired:'Your session expired. Sign in again to access your private records.',
     switched:'The account changed in another tab. Sign in to reopen a private workspace.',
