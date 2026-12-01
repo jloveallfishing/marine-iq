@@ -20,7 +20,7 @@ ASSETS = (
                                "vendor/scrypt/scrypt.js", "vendor/scrypt/LICENSE")),
     ("marine-workspace.js","marine-workspace.js?v=3440"),
     ("marine-sync.js","marine-sync.js?v=3440"),
-    ("marine-public-weather.js", "marine-public-weather.js?v=3443"),
+    ("marine-public-weather.js", "marine-public-weather.js?v=3445"),
     ("marine-motion.js", "marine-motion.js?v=309"),
     ("marine-tiles.js", "marine-tiles.js?v=309"),
     ("marine-mpa.js", "marine-mpa.js?v=300"),

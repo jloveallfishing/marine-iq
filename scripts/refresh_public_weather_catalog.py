@@ -25,6 +25,12 @@ extra=[
  ('Central Bay south',37.78,-122.36),('Treasure Island',37.817,-122.37),
  ('San Pablo Bay west',38.025,-122.485),('San Pablo Bay north',38.09,-122.44)
 ]
+# Fixed public Point Sur area samples spanning the close-zoom regression.
+extra += [('Point Sur coastal reference',36.5,-122.1),
+          ('Point Sur coastal north reference',36.523,-122.1),
+          ('Point Sur coastal south reference',36.477,-122.1),
+          ('Point Sur coastal east reference',36.5,-122.074),
+          ('Point Sur coastal west reference',36.5,-122.126)]
 extra += json.loads((repo / "tests/public-weather-probes.json").read_text())
 extra += [['Richmond', 37.928, -122.4], ['Central Bay gap probe', 37.84, -122.41], ['South Bay gap probe', 37.53, -122.15], ['San Pablo Bay gap probe', 38.015, -122.36], ['Rio Vista', 38.155, -121.69], ['Delta central probe', 38.035, -121.59], ['Delta eastern probe', 38.065, -121.44], ['Pacifica', 37.62, -122.55], ['Coastal waters probe', 37.33, -122.59], ['Bodega north probe', 38.52, -123.31], ['San Mateo offshore', 37.65, -123.05], ['Offshore gap probe', 37.4, -123.3], ['Far offshore probe', 37.5, -124.25]]
 
