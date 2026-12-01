@@ -55,8 +55,6 @@ def collect(service, layer, bounds, kind):
         geom = shape(row["geometry"])
         if not geom.is_valid:
             geom = geom.buffer(0)
-        if kind == "shore":
-            geom = geom.boundary
         geom = geom.intersection(clip).simplify(0.00004, preserve_topology=True)
         if geom.is_empty or geom.geom_type not in allowed:
             continue
@@ -127,7 +125,7 @@ def main():
         layers = fetch(USGS, {"f": "json"})["layers"]
         area = next(row["id"] for row in layers if row["name"].lower() == "area - large scale")
         waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody - large scale")
-        detail = {"version": 1, "shore": collect(NOAA, 233, BAY, "shore"),
+        detail = {"version": 1, "shore": collect(NOAA, 84, BAY, "shore") + collect(NOAA, 85, BAY, "shore"),
                   "water": collect(USGS, area, DELTA, "water") +
                            collect(USGS, waterbody, DELTA, "water"),
                   "facility": collect(NOAA, 62, BAY, "facility")}
