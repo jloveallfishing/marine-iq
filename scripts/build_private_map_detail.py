@@ -2,6 +2,8 @@
 import argparse
 import json
 from pathlib import Path
+from time import sleep
+from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -16,8 +18,15 @@ DELTA = (-122.16, 37.74, -121.27, 38.39)
 
 def fetch(url, params):
     request = Request(url + "?" + urlencode(params), headers={"User-Agent": "MarineCast public map build"})
-    with urlopen(request, timeout=55) as response:
-        data = json.load(response)
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=40) as response:
+                data = json.load(response)
+            break
+        except (TimeoutError, URLError):
+            if attempt == 2:
+                raise
+            sleep(2 ** attempt)
     if "error" in data:
         raise RuntimeError(f"{url}: {data['error']}")
     return data
@@ -118,7 +127,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--from-candidate", type=Path, help="Pack a reviewed raw candidate")
     parser.add_argument("--raw", action="store_true", help="Keep raw upstream extract for review")
+    parser.add_argument("--shore-only", action="store_true", help="Review independent NOAA line layer extract")
     args = parser.parse_args()
+    if args.shore_only:
+        rows = collect(NOAA, 84, BAY, "shore") + collect(NOAA, 85, BAY, "shore")
+        args.output.write_text(json.dumps(rows, separators=(",", ":")) + "\n")
+        print(f"{len(rows)} NOAA shoreline features")
+        return
     if args.from_candidate:
         detail = json.loads(args.from_candidate.read_text())
     else:

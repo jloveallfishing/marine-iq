@@ -1989,8 +1989,8 @@ class MarineCastTests(unittest.TestCase):
             page.evaluate("""([lat,lon])=>{choosePlace(['Synthetic private reference',lat,lon]);
                 map.setView([lat,lon],16,{animate:false});}""", [lat, lon])
             expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
-        self.assertGreater(page.evaluate("basemap.water.getLayers().length"), 100)
-        self.assertGreater(page.evaluate("basemap.shore.getLayers().length"), 100)
+        self.assertGreater(page.evaluate("basemap.water.getLayers()[0].getLatLngs().length"), 100)
+        self.assertGreater(page.evaluate("basemap.shore.getLayers()[0].getLatLngs().length"), 100)
         self.assertTrue(page.evaluate("basemap.facilities.getLayers().some(layer=>layer.feature.properties.publicLaunch)"))
         self.assertEqual(len(detail_requests), 1)
         self.assertEqual(urlparse(detail_requests[0]).query, "v=1")

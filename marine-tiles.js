@@ -78,10 +78,12 @@
       this.label.textContent = 'Planning map · loading local detail';
       loadDetail().then(data => {
         if (!this._map) return;
-        const water = data.water.map(rings => ({type:'Polygon', coordinates:rings.map(decodePath)}));
-        const shore = data.shore.map(line => ({type:'LineString', coordinates:decodePath(line)}));
-        this.water.addData(water);
-        this.shore.addData(shore);
+        if (data.water.length) this.water.addData({
+          type:'MultiPolygon', coordinates:data.water.map(rings => rings.map(decodePath))
+        });
+        if (data.shore.length) this.shore.addData({
+          type:'MultiLineString', coordinates:data.shore.map(decodePath)
+        });
         this.facilities.addData(data.facility.map(({name, publicLaunch, ...geometry}) => ({
           type: 'Feature', properties: {name, publicLaunch}, geometry
         })));
