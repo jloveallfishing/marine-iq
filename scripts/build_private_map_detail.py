@@ -76,8 +76,8 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     layers = fetch(USGS, {"f": "json"})["layers"]
-    area = next(row["id"] for row in layers if row["name"].lower() == "area")
-    waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody")
+    area = next(row["id"] for row in layers if row["name"].lower() == "area - large scale")
+    waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody - large scale")
     detail = {"version": 1, "shore": collect(NOAA, 233, BAY, "shore"),
               "water": collect(USGS, area, DELTA, "water") +
                        collect(USGS, waterbody, DELTA, "water"),
