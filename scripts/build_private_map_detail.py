@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from shapely import make_valid, union_all
 from shapely.geometry import box, mapping, shape
 
 NOAA = "https://gis.charttools.noaa.gov/arcgis/rest/services/encdirect/enc_harbour/MapServer"
@@ -71,17 +72,67 @@ def collect(service, layer, bounds, kind):
     return rows
 
 
+def parts(geom, kind):
+    if geom.geom_type == kind:
+        yield geom
+    elif hasattr(geom, "geoms"):
+        for part in geom.geoms:
+            yield from parts(part, kind)
+
+
+def encode_path(points):
+    previous = [0, 0]
+    chunks = []
+    for point in points:
+        for axis, coordinate in enumerate(point[:2]):
+            current = round(coordinate * 100000)
+            delta = current - previous[axis]
+            previous[axis] = current
+            encoded = (delta << 1) ^ (delta >> 31)
+            while encoded >= 32:
+                chunks.append(chr((32 | (encoded & 31)) + 63))
+                encoded >>= 5
+            chunks.append(chr(encoded + 63))
+    return "".join(chunks)
+
+
+def pack(candidate):
+    wet = [make_valid(shape(row)) for row in candidate["water"]]
+    # Retain water bodies above roughly one hectare. Long reaches narrower than
+    # the simplification tolerance can remain when supplied as larger polygons.
+    water = union_all([geom for geom in wet if geom.area >= 0.000001], grid_size=0.00001)
+    water = water.simplify(0.00015, preserve_topology=True)
+    polys = [[encode_path(poly.exterior.coords), *(encode_path(ring.coords) for ring in poly.interiors)]
+             for poly in parts(water, "Polygon")]
+    shore = []
+    for row in candidate["shore"]:
+        geom = shape(row).simplify(0.00008)
+        shore.extend(encode_path(line.coords) for line in parts(geom, "LineString") if line.length >= .0004)
+    # Publicly listed facility coordinate, not the surveyed ramp position.
+    facility = [*candidate["facility"], {"type": "Point", "coordinates": [-121.81912, 38.01982],
+                                           "name": "Antioch Municipal Marina",
+                                           "publicLaunch": True}]
+    return {"version": 1, "shore": shore, "water": polys, "facility": facility}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--from-candidate", type=Path, help="Pack a reviewed raw candidate")
+    parser.add_argument("--raw", action="store_true", help="Keep raw upstream extract for review")
     args = parser.parse_args()
-    layers = fetch(USGS, {"f": "json"})["layers"]
-    area = next(row["id"] for row in layers if row["name"].lower() == "area - large scale")
-    waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody - large scale")
-    detail = {"version": 1, "shore": collect(NOAA, 233, BAY, "shore"),
-              "water": collect(USGS, area, DELTA, "water") +
-                       collect(USGS, waterbody, DELTA, "water"),
-              "facility": collect(NOAA, 62, BAY, "facility")}
+    if args.from_candidate:
+        detail = json.loads(args.from_candidate.read_text())
+    else:
+        layers = fetch(USGS, {"f": "json"})["layers"]
+        area = next(row["id"] for row in layers if row["name"].lower() == "area - large scale")
+        waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody - large scale")
+        detail = {"version": 1, "shore": collect(NOAA, 233, BAY, "shore"),
+                  "water": collect(USGS, area, DELTA, "water") +
+                           collect(USGS, waterbody, DELTA, "water"),
+                  "facility": collect(NOAA, 62, BAY, "facility")}
+    if not args.raw:
+        detail = pack(detail)
     payload = json.dumps(detail, ensure_ascii=False, separators=(",", ":")) + "\n"
     args.output.write_text(payload)
     print({key: len(detail[key]) for key in ("shore", "water", "facility")})
