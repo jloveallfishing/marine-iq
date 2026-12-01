@@ -40,8 +40,9 @@ def features(service, layer, bounds):
     values = sorted(set(ids.get("objectIds") or []))
     if len(values) > 15000:
         raise ValueError(f"Unexpected source size for {service}/{layer}")
-    for start in range(0, len(values), 150):
-        group = values[start:start + 150]
+    batch_size = 80 if service == USGS else 150
+    for start in range(0, len(values), batch_size):
+        group = values[start:start + batch_size]
         page = fetch(f"{service}/{layer}/query", dict(
             objectIds=",".join(map(str, group)), outSR=4326, outFields="*", f="geojson"))
         if page.get("exceededTransferLimit") or len(page.get("features", [])) != len(group):
@@ -128,6 +129,7 @@ def main():
     parser.add_argument("--from-candidate", type=Path, help="Pack a reviewed raw candidate")
     parser.add_argument("--raw", action="store_true", help="Keep raw upstream extract for review")
     parser.add_argument("--shore-only", action="store_true", help="Review independent NOAA line layer extract")
+    parser.add_argument("--shore-candidate", type=Path, help="Reuse separately verified shoreline extract")
     args = parser.parse_args()
     if args.shore_only:
         rows = collect(NOAA, 84, BAY, "shore") + collect(NOAA, 85, BAY, "shore")
@@ -140,7 +142,11 @@ def main():
         layers = fetch(USGS, {"f": "json"})["layers"]
         area = next(row["id"] for row in layers if row["name"].lower() == "area - large scale")
         waterbody = next(row["id"] for row in layers if row["name"].lower() == "waterbody - large scale")
-        detail = {"version": 1, "shore": collect(NOAA, 84, BAY, "shore") + collect(NOAA, 85, BAY, "shore"),
+        shore = (json.loads(args.shore_candidate.read_text()) if args.shore_candidate else
+                 collect(NOAA, 84, BAY, "shore") + collect(NOAA, 85, BAY, "shore"))
+        if not isinstance(shore, list) or not shore:
+            raise ValueError("Invalid shoreline candidate")
+        detail = {"version": 1, "shore": shore,
                   "water": collect(USGS, area, DELTA, "water") +
                            collect(USGS, waterbody, DELTA, "water"),
                   "facility": collect(NOAA, 62, BAY, "facility")}
