@@ -680,7 +680,7 @@ class MarineCastTests(unittest.TestCase):
         expect(card).to_contain_text("prohibited in San Francisco and San Pablo bays")
         region = page.get_by_label("Regulatory region")
         region.select_option("north")
-        expect(card).to_contain_text("Emergency health delay")
+        expect(card).to_contain_text("41° 17.6′ N")
         expect(card).to_contain_text("Last verified 11/28/2026")
         search.fill("pacific halibut")
         expect(card.locator(":scope > summary")).to_contain_text("Pacific halibut")
@@ -697,7 +697,7 @@ class MarineCastTests(unittest.TestCase):
         expect(card.locator(".rule-status")).to_have_text("Unverified")
         card.get_by_text("Additional Regulations", exact=True).click()
         expect(card.get_by_role("link", name="CDFW Inland", exact=False)).to_be_visible()
-        expect(card).not_to_contain_text("Emergency health delay")
+        expect(card).not_to_contain_text("41° 17.6′ N")
         page.reload()
         expect(region).to_have_value("inland")
         search.fill("striper")
@@ -722,7 +722,7 @@ class MarineCastTests(unittest.TestCase):
         search.fill("dungeness")
         region.select_option("north")
         card.locator(":scope > summary").click()
-        expect(card).not_to_contain_text("Emergency health delay")
+        expect(card).not_to_contain_text("41° 17.6′ N")
         expect(card).to_contain_text("Check current official notices")
 
     def test_delta_rules_date_and_favorite_species(self):
