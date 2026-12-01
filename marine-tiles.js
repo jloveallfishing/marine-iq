@@ -102,6 +102,7 @@
         pane.style.zIndex = depth;
       }
       this.overview.addTo(map);
+      if (this.contextReady) this.gateWater.addTo(map);
       this.contextLand.addTo(map);
       this.contextBridges.addTo(map);
       if (this.osmBridge.getLayers().length) this.osmBridge.addTo(map);
@@ -118,6 +119,7 @@
     onRemove(map) {
       map.off('moveend zoomend', this.updateDetails, this);
       map.removeLayer(this.overview);
+      map.removeLayer(this.gateWater);
       map.removeLayer(this.contextLand);
       map.removeLayer(this.contextBridges);
       map.removeLayer(this.osmBridge);
@@ -137,6 +139,7 @@
         this.contextLoading = true;
         loadContext().then(data => {
           if (!this._map) return;
+          this.gateWater.addTo(this._map);
           this.contextLand.addData({type:'MultiPolygon',coordinates:data.land});
           this.contextBridges.addData({type:'MultiLineString',coordinates:data.bridges});
           if (data.osm.length) {
@@ -176,7 +179,7 @@
         })));
         this.loaded = true;
         this.summary = data.water.length || data.shore.length || data.facility.length
-          ? 'Planning map · NOAA / USGS detail where available'
+          ? 'Planning map · NOAA / USGS detail'
           : 'Planning map · detailed extract unavailable';
       }).catch(() => {
         this.summary = 'Planning map · detailed extract unavailable';
@@ -189,6 +192,7 @@
     updateTheme() {
       const light = document.body.classList.contains('light');
       this.overview.setStyle({fillColor:light?'#e6ecdb':'#3c584e',color:light?'#8ba394':'#648377'});
+      this.gateWater.setStyle({fillColor:light?'#bbdce5':'#183947'});
       this.contextLand.setStyle({fillColor:light?'#e6ecdb':'#3c584e'});
       this.contextBridges.setStyle({color:light?'#6d4f3d':'#f5bd85'});
       this.osmBridge.setStyle({color:light?'#a94532':'#f7a388'});
@@ -238,6 +242,12 @@
       }
     });
     const contextRenderer = L.canvas({pane:'marineContext',padding:0.1});
+    // Within the reviewed Golden Gate box, the ENC polygons replace the coarse
+    // overview coastline. Draw the ocean behind them to avoid two shorelines.
+    base.gateWater = L.rectangle([[37.79,-122.52],[37.85,-122.445]], {
+      pane:'marineContext',renderer:contextRenderer,interactive:false,
+      stroke:false,fill:true,fillOpacity:1
+    });
     base.contextLand = L.geoJSON(null, {
       pane:'marineContext', renderer:contextRenderer, interactive:false,
       attribution:'NOAA ENC Direct',
