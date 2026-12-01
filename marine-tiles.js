@@ -114,7 +114,7 @@
     const renderer = L.canvas({pane:'tilePane',padding:0.1});
     base.water = L.geoJSON(null, {
       pane:'tilePane', renderer, interactive:false,
-      attribution:'USGS National Hydrography Dataset',
+      attribution:'USGS NHD',
       style:{color:'#527b88',weight:0.6,fillColor:'#739dab',fillOpacity:1,smoothFactor:0.6}
     });
     base.shore = L.geoJSON(null, {
@@ -122,7 +122,7 @@
       style:{color:'#e8daa7',weight:1.3,fill:false,smoothFactor:0.5}
     });
     base.facilities = L.geoJSON(null, {
-      attribution:'NOAA ENC Direct / California DBW',
+      attribution:'California DBW',
       pointToLayer(feature, latLng) {
         const label = document.createElement('span');
         const kind = feature.properties.publicLaunch ? 'Public launch facility' : 'Small-craft facility';
@@ -158,9 +158,10 @@
       };
       return button;
     };
-    base.status = L.control({position:'bottomleft'});
+    base.status = L.control({position:'topright'});
     base.status.onAdd = () => {
       base.label = L.DomUtil.create('span', 'marine-map-source-status');
+      base.label.title = 'Use official charts for navigation';
       return base.label;
     };
     return base;
