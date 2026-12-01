@@ -2207,6 +2207,27 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#mpaStatus")).to_contain_text("155 mapped areas")
         expect(page.locator("#mpaMap .leaflet-overlay-pane canvas")).to_be_attached()
 
+    def test_private_map_detail_is_lazy_and_available_after_origin_failure(self):
+        context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
+        self.addCleanup(context.close)
+        self.addCleanup(setattr, self.server, "offline_app", False)
+        page = context.new_page()
+        page.route("https://**/*", self.mock_provider)
+        page.goto(self.url)
+        page.wait_for_function("navigator.serviceWorker.controller !== null")
+        cached = "async () => Boolean(await caches.match('./marine-map-detail.json?v=1'))"
+        self.assertFalse(page.evaluate(cached))
+        page.evaluate("location.hash='locations'")
+        expect(page.locator("#map .marine-map-source-status")).to_be_visible()
+        page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
+        expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+        self.assertTrue(page.evaluate(cached))
+        self.server.offline_app = True
+        self.assertTrue(page.goto(self.url+"offline-check#locations").ok)
+        expect(page.locator("#map .marine-map-source-status")).to_be_visible()
+        page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
+        expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+
     def test_service_worker_caches_versioned_shell(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
         self.addCleanup(context.close)
