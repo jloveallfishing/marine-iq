@@ -33,7 +33,7 @@ window.MarineAccountSync = (() => {
       !data.favorites.species.length&&!data.activeTrip&&!data.lastLocation&&!data.recentPlaces.length&&
       !Object.keys(data.preferences).length;
   }
-  function install({snapshot, validateCloud, replace, isPending}) {
+  function install({snapshot, validateCloud, validateEncrypted, replace, isPending}) {
     const $ = name=>document.getElementById(name);
     const status = text=>{$('sync-status').textContent=text;};
     let meta = {};
@@ -57,6 +57,19 @@ window.MarineAccountSync = (() => {
       if(isPending()&&!confirm('Unsaved changes will be lost when this workspace locks. Lock anyway?'))return;
       workspace.closeOnDevice();
     };
+    if (['localhost','127.0.0.1'].includes(location.hostname) &&
+        new URLSearchParams(location.search).get('encrypted-sync-review')==='1') {
+      $('sync-toggle').hidden=true;
+      status('Opening local encrypted sync review…');
+      const accountId=workspace.account;
+      const current=id=>workspace.current()&&workspace.account===id;
+      import('./infrastructure/encrypted-sync-installed.mjs')
+        .then(module=>module.mountInstalledReview({notice,accountId,current,verifiedClient,snapshot,validateEncrypted,replace,isPending}))
+        .then(()=>{if(current(accountId))status('Local encrypted sync review');})
+        .catch(()=>{if(current(accountId))status('Encrypted sync is unavailable. Your records remain on this device.');});
+      // Never schedule or enable the legacy writer in the encrypted review.
+      return {beginDelete(){throw Error('Wait for the encrypted sync review to close before deleting records.');},cancelDelete(){}};
+    }
     controls();
     if (meta.enabled) status('Saved on this device. Checking cloud sync…');
     const expiry=workspace.offlineUntil();
