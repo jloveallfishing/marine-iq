@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarineCast encrypted backup review</title>
+<style>
+:root{color-scheme:light dark;font:1rem system-ui}main{max-width:38rem;margin:auto;padding:1rem}button,input{font:inherit;margin:.25rem;padding:.55rem;max-width:100%;box-sizing:border-box}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<h1>Encrypted backup review</h1>
+<p>Use synthetic records in this local review.</p>
+<p>Save your recovery key separately in a password manager. On a replacement device, sign in, enter the key and check the recovered records. A password reset cannot recover the key.</p>
+<form id="recover">
+<label for="key">Recovery key</label>
+<input id="key" type="password" required autocomplete="off" spellcheck="false">
+<button>Preview recovery</button>
+</form>
+<button id="backup">Back Up Now</button>
+<p id="status" role="status"></p>
+<p id="last"></p>
+<section id="review" hidden>
+<h2 id="review-title">Recovery preview</h2>
+<pre id="cloud"></pre>
+<pre id="local" hidden></pre>
+<button id="download" hidden>Save encrypted copies</button>
+<button id="resolve" hidden>Use pending copy for next backup</button>
+</section>
+</main></body></html>

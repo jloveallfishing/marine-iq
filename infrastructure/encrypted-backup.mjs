@@ -1,7 +1,7 @@
 // Review prototype. No runtime or hosted endpoint imports this module.
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const maxBytes = 2 * 1024 * 1024;
+export const maxBackupBytes = 10_000_000;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 function associatedData({ accountId, keyId, revision }) {
@@ -13,16 +13,20 @@ function associatedData({ accountId, keyId, revision }) {
 }
 
 const encode = bytes => {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+  const chunks = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
+  }
+  return btoa(chunks.join(""));
 };
 
 function decode(value, limit) {
   if (typeof value !== "string" || value.length > Math.ceil(limit / 3) * 4) {
     throw new Error("Invalid encrypted backup size");
   }
-  const bytes = Uint8Array.from(atob(value), character => character.charCodeAt(0));
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   if (bytes.length > limit || encode(bytes) !== value) {
     throw new Error("Invalid encrypted backup encoding");
   }
@@ -39,7 +43,7 @@ export async function sealBackup(snapshot, key, binding) {
   requireBackupKey(key);
   const additionalData = associatedData(binding);
   const bytes = encoder.encode(JSON.stringify(snapshot));
-  if (!bytes.length || bytes.length > maxBytes) throw new Error("Invalid backup size");
+  if (!bytes.length || bytes.length > maxBackupBytes) throw new Error("Backup size exceeds the encrypted sync limit. Keep your local records and export a backup.");
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   try {
     const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData,tagLength:128}, key, bytes);
@@ -56,7 +60,7 @@ export async function openBackup(envelope, key, binding) {
     throw new Error("Unsupported encrypted backup or key");
   }
   const nonce = decode(envelope.nonce, 12);
-  const ciphertext = decode(envelope.ciphertext, maxBytes + 16);
+  const ciphertext = decode(envelope.ciphertext, maxBackupBytes + 16);
   if (nonce.length !== 12 || ciphertext.length <= 16) throw new Error("Invalid encrypted backup");
   const buffer = await crypto.subtle.decrypt({name:"AES-GCM",iv:nonce,additionalData,tagLength:128}, key, ciphertext);
   const bytes = new Uint8Array(buffer);

@@ -477,5 +477,12 @@ window.MarineData = (() => {
 
   // A failed recovery should not prevent reading the rest of the app.
   try {recover();} catch {recoveryPending=true;}
-  return {install,identifySpot,identifyLog,identifyLegacyLogs,getValue,write,hasPending:key=>pending.has(key),hasUnsaved:()=>pending.size>0||recoveryPending};
+  function validateSyncBackup(data,presets) {
+    if (data?.format!=='marinecast-backup'||data.version!==2) throw Error('Unsupported backup version.');
+    const parsed=parse(data,presets);
+    const records=parsed.entries.map(row=>row.tripId||row.id).filter(Boolean);
+    if (new Set(records).size!==records.length) throw Error('Duplicate fishing records.');
+    return parsed;
+  }
+  return {install,validateSyncBackup,identifySpot,identifyLog,identifyLegacyLogs,getValue,write,hasPending:key=>pending.has(key),hasUnsaved:()=>pending.size>0||recoveryPending};
 })();

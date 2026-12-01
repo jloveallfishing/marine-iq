@@ -55,7 +55,7 @@ begin
     raise exception 'Active account required' using errcode='42501';
   end if;
   if expected_revision is null or expected_revision < 0 or expected_revision >= 9007199254740991
-      or octet_length(sealed::text) > 2796400 then
+      or octet_length(sealed::text) > 13333600 then
     raise exception 'Invalid encrypted backup' using errcode='22023';
   end if;
   if jsonb_typeof(sealed) is distinct from 'object' then
@@ -65,8 +65,9 @@ begin
       and (sealed - array['version','keyId','nonce','ciphertext'])='{}'::jsonb
       and sealed->>'keyId' ~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
       and sealed->>'nonce' ~ '^[A-Za-z0-9+/]{16}$'
-      and sealed->>'ciphertext' ~ '^[A-Za-z0-9+/]+={0,2}$'
-      and length(sealed->>'ciphertext') between 24 and 2796224
+      and translate(rtrim(sealed->>'ciphertext','='),'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/','')=''
+      and length(sealed->>'ciphertext') - length(rtrim(sealed->>'ciphertext','=')) <= 2
+      and length(sealed->>'ciphertext') between 24 and 13333356
       and length(sealed->>'ciphertext') % 4 = 0, false) then
     raise exception 'Invalid encrypted backup' using errcode='22023';
   end if;

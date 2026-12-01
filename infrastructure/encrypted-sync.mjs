@@ -66,6 +66,11 @@ export function createEncryptedSync({ accountId, rpc, readLegacy, validateSnapsh
       validateSnapshot(snapshot);
       return snapshot;
     },
+    async stage(snapshot, key, {revision,envelope}) {
+      validateSnapshot(snapshot);
+      return sealBackup(snapshot, key, bind(envelope.keyId, revision + 1));
+    },
+    upload: (revision, sealed) => write(revision, sealed),
     async save(snapshot, key, {revision,envelope}) {
       validateSnapshot(snapshot);
       return write(revision, await sealBackup(snapshot, key, bind(envelope.keyId, revision + 1)));

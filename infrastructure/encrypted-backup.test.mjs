@@ -35,7 +35,7 @@ test("rejects modified or malformed envelopes and checks size", async () => {
   await assert.rejects(openBackup({...sealed,ciphertext:changed},key,binding));
   await assert.rejects(openBackup({...sealed,nonce:"AAA="},key,binding));
   await assert.rejects(openBackup({...sealed,version:2},key,binding));
-  await assert.rejects(sealBackup({note:"x".repeat(2*1024*1024)},key,binding), /size/);
+  await assert.rejects(sealBackup({note:"x".repeat(10_000_000)},key,binding), /size/);
 });
 
 test("replacement device restores synthetic records with the recovery secret and wrapped key", async () => {

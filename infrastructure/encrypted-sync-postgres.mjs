@@ -9,7 +9,7 @@ const name = "marinecast-sync-" + crypto.randomUUID();
 const docker = (...args) => execFileSync("docker", args, { encoding:"utf8" });
 const psqlArgs = ["exec","-i",name,"psql","-U","postgres","-Atq","-v","ON_ERROR_STOP=1"];
 function sql(query) {
-  return execFileSync("docker", psqlArgs, {input:query,encoding:"utf8",stdio:["pipe","pipe","pipe"]}).trim();
+  return execFileSync("docker", psqlArgs, {input:query,encoding:"utf8",maxBuffer:20_000_000,stdio:["pipe","pipe","pipe"]}).trim();
 }
 function parallelSql(query) {
   return new Promise((resolve,reject) => {
@@ -52,7 +52,13 @@ try {
     "-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:17","postgres","-c","listen_addresses=");
   started = true;
   for (let attempt = 0; ; attempt++) {
-    try { sql("select 1;"); break; }
+    try {
+      if (docker("exec",name,"cat","/proc/1/comm").trim() !== "postgres") {
+        throw new Error("Waiting for the final PostgreSQL server.");
+      }
+      sql("select 1;");
+      break;
+    }
     catch (error) { if (attempt === 49) throw error; await delay(200); }
   }
   sql(readFileSync(new URL("../supabase/tests/bootstrap.sql",import.meta.url),"utf8"));
@@ -70,7 +76,7 @@ try {
   assert.equal(sql(as(customer,legacyWrite(1))),"2");
   assert.equal(await device.commitMigration(stale,staleSecret),null);
   assert.equal(await device.migrationStatus(stale),"conflict");
-  const oversized = {...migrate,entries:[{note:"x".repeat(2 * 1024 * 1024)}]};
+  const oversized = {...migrate,entries:[{note:"x".repeat(10_000_000)}]};
   const oversizedClient = createEncryptedSync({accountId:customer,validateSnapshot,
     readLegacy:()=>({revision:2,snapshot:oversized}),
     rpc:()=>assert.fail("Unexpected write for oversized backup")});
@@ -110,10 +116,13 @@ try {
   assert.deepEqual(await replacement.open(latest,key),changes[race.indexOf("4")]);
   assert.equal(await device.save(changes[race.indexOf("")],key,remote),null);
   assert.equal(sql(as(customer,writeA)),"");
+  const large = {...migrate,entries:Array.from({length:300},() => ({note:"x".repeat(9000)}))};
+  assert.equal(await device.save(large,key,latest),5);
+  assert.deepEqual(await device.open(await device.read(),key),large);
   sql(`update marinecast_private.accounts set suspended=true where user_id='${customer}';`);
   await assert.rejects(device.read(),/Active account required/);
   expectError(as(customer,writeA),/Active account required/);
-  console.log("PASS: six migrations, stale migration, transaction rollback, lost-response readback, older client protection, concurrent edits, account isolation, suspension, and replacement-device recovery.");
+  console.log("PASS: six migrations, stale migration, transaction rollback, lost-response readback, older client protection, concurrent edits, account isolation, suspension, replacement-device recovery, and a 2.7 MB encrypted round trip.");
 } finally {
   if (started) docker("rm","-f",name);
 }
