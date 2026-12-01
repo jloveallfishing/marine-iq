@@ -22,7 +22,6 @@ def run():
             case.addCleanup(context.close)
             case.page = context.new_page()
             case.page.route("https://**/*",case.mock_provider)
-        case.show_tiles = True
         case.published_geometry = os.environ.get("MARINECAST_BENCH_CELL") == "1"
         case.page.add_init_script(suite.SLOW_PROVIDER)
         case.page.add_init_script("""(() => {
@@ -106,26 +105,17 @@ def run():
             "new_area": move("map.panTo([36.5, -122.1], {animate: false})"),
             "close_zoom": move("map.setZoom(14, {animate: false})"),
         }
-        case.page.evaluate("map.setView([38, -122.1], 9, {animate:false})")
-        case.page.locator(".leaflet-tile-loaded").first.wait_for(state="attached")
-        case.page.wait_for_timeout(320)
-        case.failed_tile_zoom = 10
-        case.page.evaluate("map.setZoom(10, {animate:false})")
-        case.page.wait_for_timeout(650)
-        results["basemap_coverage_after_failed_zoom_percent"] = case.page.evaluate("""() => {
-            const viewport = document.querySelector('#map').getBoundingClientRect();
-            const tiles = [...document.querySelectorAll('.leaflet-tile-loaded, [data-tile-preview]')]
-                .filter(tile => getComputedStyle(tile).visibility === 'visible' && +getComputedStyle(tile).opacity > 0)
-                .map(tile => tile.getBoundingClientRect());
-            let covered = 0;
-            for(let y=0;y<8;y++)for(let x=0;x<8;x++){
-                const px=viewport.left+(x+.5)*viewport.width/8,py=viewport.top+(y+.5)*viewport.height/8;
-                if(tiles.some(tile=>px>=tile.left&&px<tile.right&&py>=tile.top&&py<tile.bottom))covered++;
-            }
-            return Math.round(covered*100/64);
+        case.page.evaluate("map.setView([37.928,-122.4],9,{animate:false})")
+        case.page.locator("#map path.marine-local-land").first.wait_for(state="attached")
+        results["local_basemap_kept_at_close_zoom"] = case.page.evaluate("""() => {
+            const land = document.querySelector('#map path.marine-local-land');
+            map.setZoom(16, {animate:false});
+            return Boolean(land && land.isConnected);
         }""")
-        case.failed_tile_zoom = None
-        case.page.evaluate("map.setView([38, -122.1], 9, {animate:false})")
+        results["third_party_tile_requests_total"] = sum(
+            host == "tile.openstreetmap.org" for host, _, _ in case.requests
+        )
+        case.page.evaluate("map.setView([38,-122.1],9,{animate:false})")
         case.page.wait_for_timeout(300)
         case.page.locator("#marineRefresh").wait_for(state="attached")
         case.page.wait_for_function("!document.querySelector('#marineRefresh').disabled")
