@@ -1,6 +1,6 @@
 MarineCast — Supabase browser bundle notices
 
-Upstream notices for the pinned SDK and its dependency set. The iceberg-js notice is from the declared minimum version of the upstream range. The bundled patch has no published source-map manifest in this artifact.
+Upstream notices for the pinned SDK and its dependency set. The Supabase v2.119.2 release lockfile resolves storage-js to iceberg-js 0.8.1. The SHA-512 integrity value in that lockfile matches the npm distribution used for the notice. See https://github.com/supabase/supabase-js/blob/v2.119.2/pnpm-lock.yaml .
 
 @supabase/supabase-js 2.119.2 (MIT)
 https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.119.2.tgz
