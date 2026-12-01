@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.5", b"3.3.2")
-                       .replace(b"marine-iq-v3451", b"marine-iq-v3320").replace(b"v=3440", b"v=3320").replace(b"v=3450", b"v=3320"))
+                       .replace(b"marine-iq-v3452", b"marine-iq-v3320").replace(b"v=3440", b"v=3320").replace(b"v=3450", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -371,6 +371,14 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator('#pagecontext')).to_contain_text('Richmond')
         expect(page.locator('#home-date')).to_have_value(DAY)
         expect(page.locator('#home-wind button').first).to_contain_text('mph')
+        expect(page.locator('#home-quick-wind')).to_have_text('12 mph')
+        self.assertTrue(page.evaluate("""() => {
+            const box = document.querySelector('.home-readings').getBoundingClientRect();
+            const logo = document.querySelector('#brandlogo').getBoundingClientRect();
+            return box.top >= 0 && box.bottom < innerHeight && logo.height <= 28 &&
+                document.documentElement.scrollWidth <= innerWidth &&
+                !document.querySelector('#home-layout-options').open;
+        }"""))
         page.locator('#home-wind button').nth(1).click()
         expect(page.locator('#mastertime')).to_have_value('60')
         expect(page.locator('#home-time-label')).to_contain_text('1:00 AM')
@@ -678,7 +686,7 @@ class MarineCastTests(unittest.TestCase):
         page.route("https://**/*", self.mock_provider)
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
-        self.assertIn("Version 3.3.2", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Beta · 3.3.2", page.locator(".beta-label").text_content())
         page.evaluate("""() => {
             window.openPageFixture = true;
             window.upgradeActivated = false;
@@ -693,8 +701,8 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3450', {cacheName: 'marine-iq-v3451'});
-                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.5')) {
+                const response = await caches.match('./index.html?v=3450', {cacheName: 'marine-iq-v3452'});
+                if (window.upgradeActivated && response && (await response.text()).includes('Beta · 3.4.5')) {
                     return true;
                 }
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -704,9 +712,9 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#updateNotice")).to_be_visible()
         expect(page.locator("#updateNotice")).to_contain_text("3.4.5 is ready")
         self.assertTrue(page.evaluate("window.openPageFixture"))
-        self.assertIn("Version 3.3.2", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Beta · 3.3.2", page.locator(".beta-label").text_content())
         self.assertTrue(page.goto(self.url + "offline-check").ok)
-        self.assertIn("Version 3.4.5", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Beta · 3.4.5", page.locator(".beta-label").text_content())
         expect(page.locator("body")).to_have_class("light")
         self.server.stale_navigation = True
         page.goto(self.url)
@@ -2380,7 +2388,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3451');
+            const cache = await caches.open('marine-iq-v3452');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=3449')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3450')) &&
@@ -2461,7 +2469,7 @@ class MarineCastTests(unittest.TestCase):
         )
         self.page.goto(self.url)
         expect(self.page.locator("body")).to_have_class("light")
-        logo = self.page.locator("header.brand img")
+        logo = self.page.locator("#brandlogo")
         expect(logo).to_be_visible()
         self.assertIn("brand-light.jpg", logo.evaluate("(img) => img.currentSrc"))
         self.assertIn("My saved spot", self.page.locator("#spot").inner_text())

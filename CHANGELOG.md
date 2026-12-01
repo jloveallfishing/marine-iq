@@ -2,7 +2,7 @@
 
 ## 3.4.5 — Home and location review
 
-- Put fishing conditions first, retain the saved selection, and share the forecast date and time between Home and Forecast.
+- Put wind, gust, tide and current readings above the fold with a compact brand header and shared date and Pacific time controls.
 - Add swipeable hourly wind, Bay/Delta/Ocean dashboard preferences, and collapsible tide and current readings.
 - Bring local location search, recents, favorites, GPS and map selection together.
 - Add official regional forecasts and favorites for the verified marine catalog, label cached wind and regional forecasts, and include dashboard preferences in portable backups.

@@ -1,5 +1,5 @@
 const RELEASE = '3.4.5';
-const CACHE = 'marine-iq-v3451';
+const CACHE = 'marine-iq-v3452';
 const INDEX = './index.html?v=3450';
 const RULES_SCRIPT = './marine-rules.js?v=3450';
 const RULES_DATA = './fishing-rules.json?v=3450';
