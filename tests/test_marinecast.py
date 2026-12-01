@@ -1,3 +1,4 @@
+from datetime import datetime
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -51,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3442", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3444", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -372,6 +373,20 @@ class MarineCastTests(unittest.TestCase):
           MarinePublicWeather.bulletin(product,'PZZ831',Date.parse(now))
         ]""", [product, now])
         self.assertEqual(actual, ["PZZ830", "South area\n.TODAY...E winds 29 mph.", None, None])
+        page.clock.set_fixed_time(datetime.fromisoformat(now))
+        product_id = "cbbbb784-7f14-4e67-89c9-85bae3a32aea"
+        def list_offshore(route):
+            self.assertEqual(urlparse(route.request.url).query, "")
+            route.fulfill(json={"@graph": [{"id": product_id}]})
+        page.route(re.compile(r"api\.weather\.gov/products/types/OFF/locations/PZ6"), list_offshore)
+        page.route("https://api.weather.gov/products/" + product_id, lambda route: route.fulfill(json=product))
+        page.evaluate("choosePlace(['Public regional test point',37,-124.5])")
+        panel = page.locator("#offshore-bulletin")
+        expect(panel.locator("summary")).to_contain_text("NOAA regional offshore forecast · PZZ830")
+        panel.locator("summary").click()
+        expect(panel.locator("pre")).to_have_text("South area\n.TODAY...E winds 29 mph.")
+        expect(page.locator("#forecast-reference")).to_contain_text("NWS forecast unavailable")
+
 
     def test_pan_and_zoom_load_new_points(self):
         self.open_map()
@@ -575,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3442'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3444'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -2158,7 +2173,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3442');
+            const cache = await caches.open('marine-iq-v3444');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=3442')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&

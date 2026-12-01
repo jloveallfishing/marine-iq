@@ -169,7 +169,7 @@ window.MarinePublicWeather = (() => {
   }
   const viewportCells = ({west,south,east,north}) => cells.filter(({box}) =>
     box[2]>=west && box[0]<=east && box[3]>=south && box[1]<=north);
-  const offshoreProductList = origin+'/products/types/OFF/locations/PZ6?limit=1';
+  const offshoreProductList = origin+'/products/types/OFF/locations/PZ6';
   const offshoreSource = 'https://ocean.weather.gov/mobile/mobile_product.php?id=NFDOFFPZ6';
   const offshoreZone = (lat,lon) => containingZones(lat,lon).find(id=>['PZZ825','PZZ830'].includes(id));
   function bulletin(product,zone,now=Date.now()) {
