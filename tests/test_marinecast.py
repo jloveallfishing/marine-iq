@@ -1986,11 +1986,17 @@ class MarineCastTests(unittest.TestCase):
         self.assertGreater(page.evaluate("basemap.zones.getLayers().length"), 5)
         expect(page.locator("#map .leaflet-overlay-pane path").first).to_be_attached()
         for lat, lon in [(37.928123,-122.400234),(38.155123,-121.690234)]:
-            page.evaluate("""([lat,lon])=>{choosePlace(['Synthetic private reference',lat,lon]);
-                map.setView([lat,lon],16,{animate:false});}""", [lat, lon])
+            page.evaluate("([lat,lon])=>choosePlace(['Synthetic private reference',lat,lon])", [lat, lon])
+            page.wait_for_function("""([lat,lon]) => {
+              const center = map.getCenter();
+              return map.getZoom()===12 && Math.abs(center.lat-lat)<0.001 && Math.abs(center.lng-lon)<0.001;
+            }""", arg=[lat,lon])
+            page.evaluate("([lat,lon])=>void map.setView([lat,lon],16,{animate:false})",[lat,lon])
             expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
-        self.assertTrue(page.evaluate("""basemap.water.getLayers().length > 0 &&
-            basemap.water.getLayers()[0].getLatLngs().length < basemap.data.water.length"""))
+        page.evaluate("void map.setView([38.112,-121.65],13,{animate:false})")
+        page.wait_for_function("""map.getZoom() === 13 &&
+            basemap.water.getLayers().length > 0 &&
+            basemap.water.getLayers()[0].getLatLngs().length < basemap.data.water.length""")
         page.evaluate("void map.setView([37.928,-122.4],14,{animate:false})")
         page.wait_for_function("""basemap.shore.getLayers().length > 0 &&
             basemap.shore.getLayers()[0].getLatLngs().length < basemap.data.shore.length""")
