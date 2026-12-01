@@ -278,7 +278,7 @@ window.MarineMPA = (() => {
       if (layer) map.fitBounds(layer.getBounds(), {padding:[12,12], maxZoom:6});
       else map?.setView([36.8, -121.4], 6);
     };
-    el('mpaSearch').onsubmit = async event => {
+    async function findMPA(event, online=false) {
       event.preventDefault();
       const input = el('mpaQuery'), results = el('mpaResults'), query = input.value.trim();
       results.replaceChildren();
@@ -294,8 +294,11 @@ window.MarineMPA = (() => {
       };
       for (const area of localAreas) add(area.name, () => chooseArea(area));
       for (const [name, lat, lon] of localPlaces) add(name, () => map.setView([lat, lon], 12));
-      if (results.childElementCount) return;
-      const button = el('mpaSearchButton');
+      if (!online) {
+        if (!results.childElementCount) results.textContent = 'No local matches. You can search public places via Photon.';
+        return;
+      }
+      const button = el('mpaOnlineSearch');
       if (button.disabled) return;
       button.disabled = true;
       results.textContent = 'Searching California…';
@@ -304,9 +307,11 @@ window.MarineMPA = (() => {
         if (input.value.trim() !== query) return;
         results.textContent = rows.length ? '' : 'No matches. Try an MPA name, nearby town, or marina.';
         for (const [name, lat, lon] of rows) add(name, () => map.setView([lat, lon], 12));
-      } catch { results.textContent = 'Online search unavailable. Saved places and loaded MPA names can still be searched.'; }
+      } catch (error) { results.textContent = error.message.startsWith('Use a public place name') ? error.message : 'Online search unavailable. Saved places and loaded MPA names can still be searched.'; }
       finally { button.disabled = false; }
-    };
+    }
+    el('mpaSearch').onsubmit = event => findMPA(event);
+    el('mpaOnlineSearch').onclick = event => findMPA(event,true);
 
     function syncBanner() {
       banner.hidden = !(alerts.checked && visible() && page.hidden && warning.textContent);

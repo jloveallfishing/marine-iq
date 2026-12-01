@@ -4,6 +4,8 @@
 
 - Recover close-zoom wind coverage at the Point Sur offshore reference using published NWS cells.
 
+- Render the weather and MPA basemaps locally and require a deliberate Photon search for public places.
+
 - Expand the verified NWS cell and zone catalog and separate official offshore regional bulletins from point forecasts.
 
 - Resolve forecast, alert and wind map requests locally to verified public NWS references. Label regional and unavailable coverage while retaining exact local pins.

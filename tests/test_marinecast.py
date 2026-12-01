@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3445", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3446", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -590,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3445'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3446'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -1971,20 +1971,14 @@ class MarineCastTests(unittest.TestCase):
                 return getComputedStyle(reading).color === getComputedStyle(sample).fill;
             }"""))
 
-    def test_tile_preview_keeps_failed_zoom_covered(self):
-        self.show_tiles = True
+    def test_local_basemap_survives_zoom_without_third_party_tiles(self):
         self.open_map()
-        expect(self.page.locator(".leaflet-tile-loaded").first).to_be_attached()
-        self.failed_tile_zoom = 10
-        with self.page.expect_request(re.compile(r"tile.openstreetmap.org/10/")):
-            self.page.evaluate("map.setZoom(10, {animate:false})")
-        tile = self.page.locator('[data-tile-zoom="10"][data-tile-preview="parent"]').first
-        expect(tile).to_be_visible()
-        self.page.wait_for_timeout(280)
-        expect(tile.locator("canvas")).to_be_visible()
-        self.failed_tile_zoom = None
-        self.page.evaluate("map.setZoom(11, {animate:false})")
-        expect(self.page.locator('[data-tile-zoom="11"].leaflet-tile-loaded').first).to_be_attached()
+        land = self.page.locator("#map path.marine-local-land").first
+        expect(land).to_be_attached()
+        for zoom in (10, 16, 9):
+            self.page.evaluate("zoom => map.setView([37.928,-122.4],zoom,{animate:false})", zoom)
+            expect(land).to_be_attached()
+        self.assertFalse(any(host == "tile.openstreetmap.org" for host, _, _ in self.requests))
 
     def test_cached_pan_reuses_heatmap_raster(self):
         self.page.add_init_script("""(() => {
@@ -2024,17 +2018,43 @@ class MarineCastTests(unittest.TestCase):
         self.assertFalse(any(path.startswith(("/points/", "/gridpoints/"))
                              for _, path, _ in self.requests[offset:]))
 
-    def test_tiles_start_only_when_map_opens_and_keep_visible_at_zoom_start(self):
-        self.show_tiles = True
-        self.page.goto(self.url)
-        self.assertFalse(any(host == "tile.openstreetmap.org" for host, _, _ in self.requests))
-        self.page.evaluate("location.hash='locations'")
-        expect(self.page.locator(".leaflet-tile-loaded").first).to_be_attached()
-        retained = self.page.evaluate("""() => {
-            map.setZoom(10);
-            return Boolean(document.querySelector('.leaflet-tile-loaded'));
-        }""")
-        self.assertTrue(retained)
+    def test_private_maps_and_search_require_deliberate_public_search_consent(self):
+        page = self.page
+        observed = []
+        page.on("request", lambda request: observed.append((request.url, request.post_data or "")))
+        self.context.grant_permissions(["geolocation"], origin=self.url.rstrip("/"))
+        self.context.set_geolocation({"latitude":37.928123,"longitude":-122.400234})
+        page.goto(self.url)
+        page.locator("#gps").click()
+        page.wait_for_function("JSON.parse(localStorage.marinecastLastSpot||'null')?.[1]===37.928123")
+        page.locator("#favorite").click()
+        page.reload()
+        for lat, lon in [(37.928123,-122.400234),(38.155123,-121.690234)]:
+            page.evaluate("""([lat,lon]) => {
+              choosePlace(['Synthetic Secret Spot',lat,lon]);
+              location.hash='locations';
+              map.setView([lat,lon],16,{animate:false});
+              map.panBy([50,20],{animate:false});
+            }""",[lat,lon])
+            expect(page.locator("#map path.marine-local-land").first).to_be_attached()
+        page.evaluate("location.hash='mpa'")
+        expect(page.locator("#mpaMap path.marine-local-land").first).to_be_attached()
+        page.locator("#mpaQuery").fill("Synthetic Secret Spot")
+        page.locator("#mpaSearchButton").click()
+        page.locator("#mpaOnlineSearch").click()
+        expect(page.locator("#mpaResults")).to_contain_text("Coordinates and saved labels")
+        page.locator("#mpaQuery").fill("37.928123, -122.400234")
+        page.locator("#mpaOnlineSearch").click()
+        expect(page.locator("#mpaResults")).to_contain_text("Coordinates and saved labels")
+        self.assertFalse(any(host in {"tile.openstreetmap.org","photon.komoot.io"}
+                             for host, _, _ in self.requests))
+        for url, body in observed:
+            if not url.startswith(self.url):
+                self.assertNotRegex(url + body, r"37\.9281|122\.4002|38\.1551|121\.6902|Synthetic.Secret")
+        page.locator("#mpaQuery").fill("Public test marina")
+        with page.expect_request(re.compile(r"photon\.komoot\.io/api/")) as request:
+            page.locator("#mpaOnlineSearch").click()
+        self.assertEqual(parse_qs(urlparse(request.value.url).query)["q"], ["Public test marina"])
 
     def open_mpa(self):
         self.page.goto(self.url + "#mpa")
@@ -2167,9 +2187,9 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3445');
+            const cache = await caches.open('marine-iq-v3446');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
-                Boolean(await cache.match('./marine-tiles.js?v=309')) &&
+                Boolean(await cache.match('./marine-tiles.js?v=3442')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&
                 Boolean(await cache.match('./fishing-rules.json?v=3440'));
         }"""))
