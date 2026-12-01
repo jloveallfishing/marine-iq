@@ -30,7 +30,17 @@ window.MarineData = (() => {
       } catch { return false; }
     }
   };
-  const personalKeys = [...Object.values(keys),...Object.keys(preferenceChecks)];
+  const dashboardKey = 'marinecastHomeDashboard';
+  const dashboardLayouts = ['Bay','Delta','Ocean'];
+  function validDashboard(value) {
+    return obj(value) && Object.keys(value).every(key=>['layout','layouts','zones'].includes(key)) &&
+      dashboardLayouts.includes(value.layout) && obj(value.layouts) &&
+      Object.entries(value.layouts).every(([layout,config])=>dashboardLayouts.includes(layout) && obj(config) &&
+        Object.entries(config).every(([key,flag])=>['waterFirst','tides','currents'].includes(key) && typeof flag==='boolean')) &&
+      Array.isArray(value.zones) && value.zones.length<=29 &&
+      new Set(value.zones).size===value.zones.length && value.zones.every(zone=>typeof zone==='string'&&/^PZZ\d{3}$/.test(zone));
+  }
+  const personalKeys = [...Object.values(keys),...Object.keys(preferenceChecks),dashboardKey];
   function toggle(v) { return v==='true'||v==='false'; }
   const pending=new Map(), remembered=new Map(), unreadable=new Set();
   let recoveryPending=false;
@@ -188,7 +198,9 @@ window.MarineData = (() => {
   function exportData(presets,release,get=getValue) {
     const spots=read(keys.locations,[],get).map(identifySpot);
     const entries=identifyLegacyLogs(read(keys.log,[],get));
+    const dashboard=read(dashboardKey,null,get);
     return {
+      ...(validDashboard(dashboard)?{dashboard}:{}),
       format:'marinecast-backup',version:2,release,exportedAt:new Date().toISOString(),
       locations:spots.map(([name,latitude,longitude,,id])=>({id,name,latitude,longitude})),
       favorites:{
@@ -222,7 +234,8 @@ window.MarineData = (() => {
       Array.isArray(v.species)&&v.species.every(id),'Invalid favorites.');
     const preferences=validate(data.preferences,v=>obj(v)&&Object.entries(v).every(([key,value])=>Object.hasOwn(preferenceChecks,key)&&
       typeof value==='string'&&preferenceChecks[key](value)),'Invalid preferences.');
-    return {entries,locations,favoriteLocations:favorites.locations,speciesFavorites:favorites.species,preferences,
+    if(data.dashboard!==undefined)validate(data.dashboard,validDashboard,'Invalid dashboard settings.');
+    return {entries,locations,favoriteLocations:favorites.locations,speciesFavorites:favorites.species,preferences,dashboard:data.dashboard,
       activeTrip:validate(data.activeTrip,draftValid,'Invalid active trip.'),
       lastLocation:validate(data.lastLocation,v=>v===null||locationArray(v),'Invalid selected location.'),
       recentPlaces:validate(data.recentPlaces,v=>Array.isArray(v)&&v.every(locationArray),'Invalid recent places.')};
@@ -236,7 +249,7 @@ window.MarineData = (() => {
   function merge(data,presets,{applyPreferences=false,replaceDraft=false,readKey=getValue}={}) {
     const fromWorkspace=(key,fallback)=>read(key,fallback,readKey);
     const patch = {}, preview={logs:0,duplicateLogs:0,places:0,duplicatePlaces:0,conflictingLogs:0,conflictingPlaces:0,favorites:0,species:0,
-      preferences:Object.keys(data.preferences||{}).length,draft:'No trip in backup',conflict:false};
+      preferences:Object.keys(data.preferences||{}).length+Number(!!data.dashboard),draft:'No trip in backup',conflict:false};
     const current=identifyLegacyLogs(fromWorkspace(keys.log,[]));
     const identity=row=>row.tripId||row.id;
     const fingerprint=({id,tripId,...row})=>JSON.stringify(canonical(row));
@@ -311,6 +324,7 @@ window.MarineData = (() => {
       }
     }
     if(applyPreferences&&data.preferences)Object.assign(patch,data.preferences);
+    if(applyPreferences&&data.dashboard)patch[dashboardKey]=JSON.stringify(data.dashboard);
     return {patch,preview};
   }
 

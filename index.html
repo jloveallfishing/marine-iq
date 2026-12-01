@@ -279,8 +279,8 @@ body:has(#marineMapShell.expanded) #storage-warning{position:fixed;top:auto;bott
 <div id="home-wind-panel"><h3>Hourly wind forecast</h3><div id="home-wind" class="home-wind" tabindex="0" aria-label="Swipe or scroll through hourly wind forecasts"></div></div>
 <details id="home-tides"><summary>Tides · NOAA predictions</summary><p id="home-tide"></p><a href="#tides">Full tide forecast</a></details>
 <details id="home-currents"><summary>Currents · NOAA predictions</summary><p id="home-current"></p><a href="#currents">Full current forecast</a></details>
-<div id="home-offshore-panel"><label for="home-zone">Offshore marine forecast zone</label>
-<select id="home-zone"><option value="">Use zone for selected location</option><option value="PZZ825">PZZ825</option><option value="PZZ830">PZZ830</option></select>
+<div id="home-offshore-panel"><label for="home-zone">Marine forecast zone</label>
+<select id="home-zone"><option value="">Use zone for selected location</option></select>
 <button id="home-zone-favorite" type="button" disabled>Save forecast zone</button><div id="home-zone-favorites"></div>
 <section id="offshore-bulletin" hidden aria-live="polite"></section></div>
 </div><p id="forecast-reference" class="muted" role="status"></p><div class="grid" id="summary">Loading…</div><div aria-live="polite" class="grid" id="extrasummary"><div class="metric">Water temperature<b id="waterquick">Loading…</b><span class="muted">Latest nearby observation</span></div><div class="metric">First predicted slack of day<b id="slackquick">Loading…</b><span class="muted">Station prediction</span></div><div class="metric">Approx. sunrise<b id="sunquick">Loading…</b></div><div class="metric">Approx. sunset<b id="setquick">Loading…</b></div></div><p class="muted">Daily peaks use available forecast hours only; missing hours are excluded. Check coverage and official alerts.</p><div class="jump"><a href="#tides">Tides</a><a href="#currents">Currents</a><a href="#forecast">Weather</a><a href="#water">Water</a><a href="#astro">Sun &amp; moon</a><a href="#alertsection">Alerts</a></div></section><section class="alertbox" id="alertsection"><h2>Official weather alerts</h2><div id="alerts">Loading…</div><p><a href="https://www.weather.gov/mtr/">NWS Bay Area marine forecasts</a> · <a href="https://tidesandcurrents.noaa.gov/">NOAA station maps</a></p></section><p class="warn">Planning aid only. Predictions are not observed conditions. Station readings may differ from your fishing spot. Check official marine forecasts and conditions before departure; missing data does not mean safe conditions.</p></div><div class="app-page" data-page="map" id="page-map"><h1 class="pagetitle">Fishing map</h1><section id="locations"><div id="marineMapShell"><div class="marine-controls"><label for="marineLayer" class="sr-only">Map layer</label><select id="marineLayer"><option>Wind</option><option>Wind heatmap</option><option>Gusts</option><option>Currents</option><option>Tides</option><option>Locations</option></select><button id="marineRefresh" type="button" aria-label="Refresh map">Refresh</button><button id="marineFull" type="button" aria-pressed="false">Expand</button><label class="marine-date" for="marineDay">Date (PT) <select id="marineDay"></select></label></div>
@@ -412,7 +412,7 @@ body:has(#marineMapShell.expanded) #storage-warning{position:fixed;top:auto;bott
 <p><a href="https://wildlife.ca.gov/Conservation/Marine/MPAs">Official CDFW MPA map and rules</a> ·
 <a href="https://wildlife.ca.gov/Conservation/Marine/MPAs/San-Francisco-Bay">San Francisco Bay rules</a> ·
 <a href="https://wildlife.ca.gov/Fishing/Ocean">Ocean Sport Fishing regulations</a></p>
-</section></div><nav aria-label="Main navigation" class="nav"><a data-nav="home" href="#overview"><span aria-hidden="true">⌂</span>Home</a><a data-nav="map" href="#locations"><span aria-hidden="true">⌖</span>Map</a><a data-nav="forecast" href="#timeline"><span aria-hidden="true">≋</span>Forecast</a><a data-nav="mpa" href="#mpa"><span aria-hidden="true">◈</span>MPAs</a><a data-nav="rules" href="#rules"><span aria-hidden="true">§</span>Rules</a><a data-nav="more" href="#more"><span aria-hidden="true">⋯</span>More</a></nav></main><link href="./vendor/leaflet/leaflet.css" rel="stylesheet"/><script src="./vendor/leaflet/leaflet.js"></script><script src="./marine-public-weather.js?v=3447"></script><script src="./marine-motion.js?v=309"></script><script src="./marine-tiles.js?v=3449"></script><script src="./marine-mpa.js?v=3442"></script><script src="./marine-rules.js?v=3450"></script><script src="./beta-photos.js?v=3440"></script><script src="./marine-catch.js?v=3440"></script><script src="./vendor/tweetnacl/nacl-fast.min.js"></script><script src="./marine-workspace.js?v=3440"></script><script src="./marine-sync.js?v=3440"></script><script src="./marine-data.js?v=3440"></script><script>
+</section></div><nav aria-label="Main navigation" class="nav"><a data-nav="home" href="#overview"><span aria-hidden="true">⌂</span>Home</a><a data-nav="map" href="#locations"><span aria-hidden="true">⌖</span>Map</a><a data-nav="forecast" href="#timeline"><span aria-hidden="true">≋</span>Forecast</a><a data-nav="mpa" href="#mpa"><span aria-hidden="true">◈</span>MPAs</a><a data-nav="rules" href="#rules"><span aria-hidden="true">§</span>Rules</a><a data-nav="more" href="#more"><span aria-hidden="true">⋯</span>More</a></nav></main><link href="./vendor/leaflet/leaflet.css" rel="stylesheet"/><script src="./vendor/leaflet/leaflet.js"></script><script src="./marine-public-weather.js?v=3451"></script><script src="./marine-motion.js?v=309"></script><script src="./marine-forecast-cache.js?v=1"></script><script src="./marine-tiles.js?v=3451"></script><script src="./marine-mpa.js?v=3442"></script><script src="./marine-rules.js?v=3450"></script><script src="./beta-photos.js?v=3440"></script><script src="./marine-catch.js?v=3440"></script><script src="./vendor/tweetnacl/nacl-fast.min.js"></script><script src="./marine-workspace.js?v=3440"></script><script src="./marine-sync.js?v=3440"></script><script src="./marine-data.js?v=3450"></script><script>
 const $=id=>document.getElementById(id), spots=[['Richmond',37.928,-122.4,'9414863'],['San Francisco / Central Bay',37.807,-122.465,'9414290'],['Golden Gate',37.819,-122.478,''],['San Pablo Bay',38.06,-122.38,''],['Carquinez Strait / Benicia',38.05,-122.16,''],['Suisun Bay',38.08,-122.03,''],['Rio Vista',38.155,-121.69,''],['Sherman Island',38.06,-121.74,''],['Berkeley Flats',37.86,-122.35,''],['Angel Island',37.86,-122.43,''],['Alcatraz',37.827,-122.423,''],['Sacramento River near Collinsville',38.08,-121.85,''],['San Joaquin River near Antioch',38.02,-121.80,'']];const tz='America/Los_Angeles',fmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}),time=new Intl.DateTimeFormat('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'});function dateKey(d){let p=Object.fromEntries(fmt.formatToParts(d).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`} const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const baseCount=spots.length;let custom=[];try{custom=JSON.parse(MarineData.getValue('marinecastCustomSpots')||'[]');if(!Array.isArray(custom))custom=[];custom=custom.filter(s=>Array.isArray(s)&&typeof s[0]==='string'&&Number.isFinite(s[1])&&Number.isFinite(s[2])&&Math.abs(s[1])<=90&&Math.abs(s[2])<=180).map(s=>MarineData.identifySpot([s[0],s[1],s[2],'',s[4]]));}catch{custom=[]}if(custom.length)saveCustom();spots.push(...custom);function filterSpots(){const q=$('spotsearch').value.trim().toLowerCase();let n=0;for(const o of $('spot').options){const match=o.textContent.toLowerCase().includes(q);if(match)n++;o.hidden=!match&&!o.selected;o.disabled=!match&&!o.selected} $('searchstatus').textContent=q?(n?n+' matching locations · choose from list below':'No local matches. Tap Search places online.') : ''}function renderSpots(selected=0){$('spot').innerHTML=spots.map((s,i)=>`<option value="${i}">${esc(s[0])}</option>`).join('');$('spot').value=String(selected);$('removespot').hidden=selected<baseCount;filterSpots();}let initialSpot=0;try{const saved=JSON.parse(MarineData.getValue('marinecastLastSpot')||'null');if(Array.isArray(saved)){const i=spots.findIndex(r=>r[0]===saved[0]&&r[1]===saved[1]&&r[2]===saved[2]);if(i>=0)initialSpot=i}}catch{}renderSpots(initialSpot);$('day').value=dateKey(new Date());$('day').min=dateKey(new Date());$('day').max=dateKey(new Date(Date.now()+6*864e5));const meta='https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json',api='https://api.tidesandcurrents.noaa.gov/api/prod/datagetter';const sharedRequests=new Map();
 function get(url) {
  if(!sharedRequests.has(url))sharedRequests.set(url,fetchData(url).finally(()=>sharedRequests.delete(url)));
@@ -452,7 +452,8 @@ function clearTrip(label,message){
  updateHour(Number($('mastertime').value));
 }
 function invalidateTrip(){
- clearTrip('Unavailable offline','Forecasts need a connection. Saved locations, logs and downloaded references remain available.');
+ clearTrip('Unavailable offline','Live forecasts need a connection. Saved locations and records remain available.');
+ showCachedHomeWind();loadHomeBulletin();
 }
 async function load(force=false, fromMap=false){
  if(!navigator.onLine){invalidateTrip();return;}
@@ -466,7 +467,7 @@ async function load(force=false, fromMap=false){
  if(tripLoad===request){request.key=tripKey();request.loading=false;}
 }
 
-async function fetchTrip(){for(const id of ['waterquick','slackquick','sunquick','setquick'])$(id).textContent='Loading…';snapshot=null;clearHomeConditions('Loading from official sources…');updateHour(Number($('mastertime').value));const token=++run,s=spots[+$('spot').value],day=$('day').value,d=day.replaceAll('-',''),forecast=MarinePublicWeather.resolve(s[1],s[2],true);
+async function fetchTrip(){for(const id of ['waterquick','slackquick','sunquick','setquick'])$(id).textContent='Loading…';snapshot=null;clearHomeConditions('Loading from official sources…');showCachedHomeWind();updateHour(Number($('mastertime').value));const token=++run,s=spots[+$('spot').value],day=$('day').value,d=day.replaceAll('-',''),forecast=MarinePublicWeather.resolve(s[1],s[2],true);
 const forecastLabel=forecast?(forecast.regional?'Regional fallback':'NWS forecast cell')+' · '+forecast.cell.name:'NWS forecast unavailable for this area';
 $('forecast-reference').textContent=forecastLabel;
 loadHomeBulletin();
@@ -477,7 +478,12 @@ for(const id of ['tide','flow','weather','alerts','summary','weekly','waterdata'
    gustEnd=[[nextDay+' 00:00',parseFloat(unit(g.windGust,at(g.windGust,endpoint)))]];
  }
  let obsNote='';const now=Date.now(),fields=[1,2,3,4],missing=i=>hourTimes[i]<=now&&fields.some(k=>hours[i][k]==='—');const sources=hours.map(()=>[]),observations=[];
-if(token===run)renderHomeWind(weatherSamples);
+if(token===run){
+ if(weatherSamples.some(row=>Number.isFinite(row.mph)||Number.isFinite(row.gust))) {
+  MarineForecastCache.write(homeGridCacheKey(forecast,day),{samples:weatherSamples,issued:Date.parse(g.updateTime)});
+  renderHomeWind(weatherSamples);
+ }else if(!showCachedHomeWind())renderHomeWind(weatherSamples);
+}
 if(hours.some((_,i)=>missing(i))){
  const hhOf=t=>new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));
  const validTime=t=>Number.isFinite(t)&&t<=now&&dateKey(new Date(t))===day;
@@ -489,7 +495,7 @@ if(hours.some((_,i)=>missing(i))){
  try{const j=await get(meta+'?type=met');const stations=nearest(j.stations||[],s).filter(a=>a.dist<=20).slice(0,4);await Promise.allSettled(stations.map(async st=>{const q=await get(query(st.id,'wind',{time_zone:'gmt',units:'metric',begin_date:new Date(hourTimes[0]).toISOString().slice(0,10).replaceAll('-',''),end_date:new Date(Math.min(now,hourTimes.at(-1)+3600000)).toISOString().slice(0,10).replaceAll('-','')}));const num=v=>v==null||v===''||!Number.isFinite(+v)?null:+v;for(const r of q.data||[]){if(r.f&&String(r.f).split(',').some(x=>x.trim()==='1'))continue;add(Date.parse(String(r.t).replace(' ','T')+'Z'),[unit({uom:'wmoUnit:m_s-1'},num(r.s)),unit({uom:'wmoUnit:m_s-1'},num(r.g)),unit({uom:'wmoUnit:degree_(angle)'},num(r.d)), '—'],{...st,id:'NOAA '+st.id})}}));}catch{}
  if(token!==run)return;apply();const used=sources.filter(a=>a.length).length;obsNote='<p class="muted">'+used+' hourly rows supplemented with nearby station observations. * = measured at named station and actual time shown, not an exact fishing-point forecast. Missing gusts are not assumed zero. Wave readings remain forecast only.</p>';
 }
-checkOpposition();const week=[];const today=dateKey(new Date());for(let i=0;i<7;i++){const k=new Date(Date.parse(today+'T12:00:00Z')+i*864e5).toISOString().slice(0,10),a=[],b=[];let count=0;for(let t=Date.parse(k+'T00:00:00Z');t<Date.parse(k+'T00:00:00Z')+36*3600000;t+=3600000){const dt=new Date(t),hh=pacificHour.format(dt);if(dateKey(dt)!==k)continue;count++;const w=unit(g.windSpeed,at(g.windSpeed,t)),v=unit(g.windGust,at(g.windGust,t));if(w.endsWith(' mph'))a.push(parseFloat(w));if(v.endsWith(' mph'))b.push(parseFloat(v));}week.push([new Date(k+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'numeric',day:'numeric'}),a.length?Math.max(...a)+' mph':'—',b.length?Math.max(...b)+' mph':'—',count&&a.length===count&&b.length===count?'Complete':a.length||b.length?'Partial':'Unavailable',k]);}const scale=Math.max(1,...week.flatMap(r=>[parseFloat(r[1])||0,parseFloat(r[2])||0]));const bar=v=>{const n=parseFloat(v);return Number.isFinite(n)?`<div class="bar"><span style="width:${100*n/scale}%"></span></div>`:''};put('weekly','<p class="muted">'+esc(forecastLabel)+'</p>'+week.map(r=>`<button type="button" class="weekcard" data-day="${r[4]}" aria-pressed="${r[4]===day}"><span><strong>${esc(r[0])}</strong><small>${esc(r[3])}</small></span><span>Wind ${esc(r[1])}${bar(r[1])}Gust ${esc(r[2])}${bar(r[2])}</span></button>`).join(''));if(token===run)$('weekly').querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{$('day').value=b.dataset.day;load();location.hash='timeline';showRoute()});const peak=(i)=>{const a=trip.map(r=>r[i]).filter(v=>v.endsWith(' mph')).map(parseFloat);return a.length?Math.max(...a)+' mph':'Unavailable'};put('summary',`<div class="metric">Peak forecast wind<b>${peak(0)}</b></div><div class="metric">Peak forecast gust<b>${peak(1)}</b></div><div class="metric">Location<b>${esc(s[0])}</b></div><div class="metric">Forecast date<b>${esc(new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}))}</b></div>`);put('weather',`<p>${esc(forecastLabel)} · missing values shown as —; * = nearby observation</p>`+seriesChart([...weatherSamples.map(r=>[day+' '+r.hh,r.mph]),...windEnd,...historicalSamples.map(r=>[day+' '+r.hh,r.mph,'Observed '+r.station])],'mph','Hourly wind · forecast and observed')+seriesChart([...weatherSamples.map(r=>[day+' '+r.hh,r.gust]),...gustEnd,...historicalSamples.map(r=>[day+' '+r.hh,r.gust,'Observed '+r.station])],'mph','Hourly gusts · forecast and observed')+hourlyWeather(hours,sources)+obsNote+'<p class="muted">Arrows show where wind blows toward; compass labels show where it comes from.</p>')}catch(e){if(token===run){$('home-wind').textContent='Hourly wind forecast unavailable.';$('home-conditions-status').textContent='Wind forecast unavailable for this selection.';}put('weather',no(e));put('summary',no(e));put('weekly',no(e))}})(),(async()=>{try{const zoneIds=MarinePublicWeather.advisoryZones(s[1],s[2]);
+checkOpposition();const week=[];const today=dateKey(new Date());for(let i=0;i<7;i++){const k=new Date(Date.parse(today+'T12:00:00Z')+i*864e5).toISOString().slice(0,10),a=[],b=[];let count=0;for(let t=Date.parse(k+'T00:00:00Z');t<Date.parse(k+'T00:00:00Z')+36*3600000;t+=3600000){const dt=new Date(t),hh=pacificHour.format(dt);if(dateKey(dt)!==k)continue;count++;const w=unit(g.windSpeed,at(g.windSpeed,t)),v=unit(g.windGust,at(g.windGust,t));if(w.endsWith(' mph'))a.push(parseFloat(w));if(v.endsWith(' mph'))b.push(parseFloat(v));}week.push([new Date(k+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'numeric',day:'numeric'}),a.length?Math.max(...a)+' mph':'—',b.length?Math.max(...b)+' mph':'—',count&&a.length===count&&b.length===count?'Complete':a.length||b.length?'Partial':'Unavailable',k]);}const scale=Math.max(1,...week.flatMap(r=>[parseFloat(r[1])||0,parseFloat(r[2])||0]));const bar=v=>{const n=parseFloat(v);return Number.isFinite(n)?`<div class="bar"><span style="width:${100*n/scale}%"></span></div>`:''};put('weekly','<p class="muted">'+esc(forecastLabel)+'</p>'+week.map(r=>`<button type="button" class="weekcard" data-day="${r[4]}" aria-pressed="${r[4]===day}"><span><strong>${esc(r[0])}</strong><small>${esc(r[3])}</small></span><span>Wind ${esc(r[1])}${bar(r[1])}Gust ${esc(r[2])}${bar(r[2])}</span></button>`).join(''));if(token===run)$('weekly').querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{$('day').value=b.dataset.day;load();location.hash='timeline';showRoute()});const peak=(i)=>{const a=trip.map(r=>r[i]).filter(v=>v.endsWith(' mph')).map(parseFloat);return a.length?Math.max(...a)+' mph':'Unavailable'};put('summary',`<div class="metric">Peak forecast wind<b>${peak(0)}</b></div><div class="metric">Peak forecast gust<b>${peak(1)}</b></div><div class="metric">Location<b>${esc(s[0])}</b></div><div class="metric">Forecast date<b>${esc(new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}))}</b></div>`);put('weather',`<p>${esc(forecastLabel)} · missing values shown as —; * = nearby observation</p>`+seriesChart([...weatherSamples.map(r=>[day+' '+r.hh,r.mph]),...windEnd,...historicalSamples.map(r=>[day+' '+r.hh,r.mph,'Observed '+r.station])],'mph','Hourly wind · forecast and observed')+seriesChart([...weatherSamples.map(r=>[day+' '+r.hh,r.gust]),...gustEnd,...historicalSamples.map(r=>[day+' '+r.hh,r.gust,'Observed '+r.station])],'mph','Hourly gusts · forecast and observed')+hourlyWeather(hours,sources)+obsNote+'<p class="muted">Arrows show where wind blows toward; compass labels show where it comes from.</p>')}catch(e){if(token===run&&!showCachedHomeWind()){$('home-wind').textContent='Hourly wind forecast unavailable.';$('home-conditions-status').textContent='Wind forecast unavailable for this selection.';}put('weather',no(e));put('summary',no(e));put('weekly',no(e))}})(),(async()=>{try{const zoneIds=MarinePublicWeather.advisoryZones(s[1],s[2]);
 const official='<p><a href="https://www.weather.gov/mtr/">Check official NWS Bay Area advisories</a></p>';
 if(!zoneIds.length){put('alerts','<p>Verified local advisory coverage is unavailable for this location.</p>'+official);return;}
 const j=await get(MarinePublicWeather.alertsUrl(zoneIds));
@@ -504,7 +510,9 @@ const homeLayoutOrder={
  Delta:['currents','tides','wind-panel','offshore-panel'],
  Ocean:['offshore-panel','wind-panel','tides','currents']
 };
-const homeZoneIds=['PZZ825','PZZ830'];
+const homeZoneIds=MarinePublicWeather.marineZoneIds();
+const offshoreIds=['PZZ825','PZZ830'];
+const namedZones={PZZ545:'Point Reyes to Pigeon Point · out to 10 NM',PZZ571:'Point Reyes to Pigeon Point · 10–60 NM'};
 const homeKey='marinecastHomeDashboard';
 let homeSettings={layout:'Bay',layouts:{},zones:[]};
 function homeConfig(){
@@ -565,7 +573,7 @@ function renderHomeWind(samples){
 function homeZone(){
  if(homeZoneIds.includes($('home-zone').value))return $('home-zone').value;
  const spot=spots[+$('spot').value];
- return MarinePublicWeather.offshoreZone(spot[1],spot[2]);
+ return MarinePublicWeather.marineZone(spot[1],spot[2]);
 }
 function renderHomeZones(){
  const zone=homeZone(),toggle=$('home-zone-favorite'),list=$('home-zone-favorites');
@@ -607,6 +615,7 @@ function initHome(){
    saveHome();
   };
  }
+ for(const id of homeZoneIds)$('home-zone').add(new Option(namedZones[id]?namedZones[id]+' · '+id:id,id));
  syncHomeDate();updateHomeTime(Number($('mastertime').value));
  $('home-date').onchange=()=>{
   $('day').value=$('home-date').value;
@@ -623,29 +632,67 @@ function initHome(){
  renderHomeZones();
 }
 
-function loadHomeBulletin(){
-const bulletinPanel=$('offshore-bulletin'),offshore=homeZone(),request=++homeBulletinRequest;
-renderHomeZones();
-bulletinPanel.hidden=!offshore;
-bulletinPanel.replaceChildren();
-if(offshore){
-  const link='<a href="'+MarinePublicWeather.offshoreSource+'">Official NOAA offshore bulletin</a>';
-  bulletinPanel.innerHTML='<p>Loading NOAA regional bulletin for '+offshore+'… '+link+'</p>';
-  if(!navigator.onLine){bulletinPanel.innerHTML='<p>Regional forecast unavailable offline. '+link+'</p>';return;}
-  (async()=>{
-    try{
-      const listing=await get(MarinePublicWeather.offshoreProductList);
-      const id=listing?.['@graph']?.[0]?.id;
-      if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id||'')) throw Error('Missing official product');
-      const bulletin=MarinePublicWeather.bulletin(await get('https://api.weather.gov/products/'+id),offshore);
-      if(!bulletin) throw Error('No current zone bulletin');
-      const stamp=t=>new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:tz}).format(t)+' PT';
-      if(request===homeBulletinRequest) bulletinPanel.innerHTML='<details><summary>NOAA regional offshore forecast · '+offshore+'</summary><p>Entire zone. Separate from the selected date and point-hour charts. Issued '+stamp(bulletin.issued)+' · bulletin expires '+stamp(bulletin.expires)+'.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(bulletin.text)+'</pre><p>'+link+'</p></details>';
-    }catch{
-      if(request===homeBulletinRequest) bulletinPanel.innerHTML='<p>Regional offshore bulletin unavailable for '+offshore+'. '+link+'</p>';
-    }
-  })();
+function homeSourceTime(date){
+ return new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:tz}).format(date)+' PT';
 }
+function loadHomeBulletin(){
+ const panel=$('offshore-bulletin'),zone=homeZone(),request=++homeBulletinRequest;
+ renderHomeZones();
+ panel.hidden=!zone;
+ panel.replaceChildren();
+ if(!zone)return;
+ const offshore=offshoreIds.includes(zone),url=MarinePublicWeather.marineForecastUrl(zone);
+ const link='<a href="'+(offshore?MarinePublicWeather.offshoreSource:url)+'">Official NOAA '+(offshore?'offshore bulletin':'marine forecast')+'</a>';
+ const render=(forecast,cached)=>{
+  if(request!==homeBulletinRequest)return;
+  const freshness=cached?'Cached copy · may be outdated. Saved '+homeSourceTime(cached.savedAt)+'. ':'';
+  const title='NOAA regional '+(offshore?'offshore forecast':'marine forecast')+' · '+zone;
+  const expiry=offshore?' · bulletin expires '+homeSourceTime(forecast.expires):'';
+  panel.innerHTML='<details><summary>'+title+'</summary><p>'+freshness+'Entire zone. Separate from the selected date and point-hour charts. Issued '+homeSourceTime(forecast.issued)+expiry+'.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(forecast.text)+'</pre><p>'+link+'</p></details>';
+ };
+ const useCache=()=>{
+  const cached=MarineForecastCache.read(zone);
+  if(cached&&Number.isFinite(cached.data?.issued)&&Number.isFinite(cached.data?.expires)&&typeof cached.data?.text==='string'){
+   render(cached.data,cached);
+   return true;
+  }
+  return false;
+ };
+ if(!useCache())panel.innerHTML='<p>Loading NOAA regional forecast for '+zone+'… '+link+'</p>';
+ if(!navigator.onLine){
+  if(!useCache())panel.innerHTML='<p>Regional forecast unavailable offline. '+link+'</p>';
+  return;
+ }
+ (async()=>{
+  try{
+   let forecast;
+   if(offshore){
+    const listing=await get(MarinePublicWeather.offshoreProductList);
+    const id=listing?.['@graph']?.[0]?.id;
+    if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id||''))throw Error('Missing official product');
+    forecast=MarinePublicWeather.bulletin(await get('https://api.weather.gov/products/'+id),zone);
+   }else{
+    forecast=MarinePublicWeather.marineForecast(await get(url),zone);
+   }
+   if(!forecast)throw Error('No current zone forecast');
+   MarineForecastCache.write(zone,forecast);
+   render(forecast,null);
+  }catch{
+   if(request===homeBulletinRequest&&!useCache())panel.innerHTML='<p>Regional forecast unavailable for '+zone+'. '+link+'</p>';
+  }
+ })();
+}
+function homeGridCacheKey(forecast,day){
+ return forecast?forecast.cell.path.split('/').slice(-2).join('/')+'/'+day:'';
+}
+function showCachedHomeWind(){
+ const spot=spots[+$('spot').value],reference=MarinePublicWeather.resolve(spot[1],spot[2],true);
+ const cached=MarineForecastCache.read(homeGridCacheKey(reference,$('day').value));
+ if(!cached||!Array.isArray(cached.data?.samples)||!cached.data.samples.every(row=>Number.isFinite(row?.time)&&/^\d{2}:\d{2}$/.test(row.hh)))return false;
+ renderHomeWind(cached.data.samples);
+ $('home-conditions-status').textContent='Cached '+(reference.regional?'regional fallback':'NWS wind forecast')+' · may be outdated. Saved '+homeSourceTime(cached.savedAt)+
+  (Number.isFinite(cached.data.issued)?' · source updated '+homeSourceTime(cached.data.issued):'')+'.';
+ return true;
 }
 function chartMinute(t){return String(t).slice(0,10)>$('day').value?1440:minuteOf(t)}
 function minuteLabel(m){return m===1440?'12:00 AM (next day)':clock(String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'))}

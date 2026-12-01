@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.5", b"3.3.2")
-                       .replace(b"marine-iq-v3450", b"marine-iq-v3320").replace(b"v=3440", b"v=3320").replace(b"v=3450", b"v=3320"))
+                       .replace(b"marine-iq-v3451", b"marine-iq-v3320").replace(b"v=3440", b"v=3320").replace(b"v=3450", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -418,6 +418,49 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator('#home-tides')).not_to_have_attribute('open','')
         expect(page.locator('#home-zone-favorites button')).to_have_text('Open PZZ825')
 
+    def test_home_nearshore_offshore_cache_is_labeled(self):
+        page = self.page
+        page.clock.set_fixed_time(datetime.fromisoformat(DAY + "T15:00:00+00:00"))
+        page.add_init_script("""Object.defineProperty(navigator,'onLine',{get:()=>!localStorage.getItem('testOffline')})""")
+        for zone in ('PZZ545','PZZ571'):
+            page.route(f'https://api.weather.gov/zones/marine/{zone}/forecast',
+                lambda route: route.fulfill(json={'properties':{
+                    'zone':'https://api.weather.gov/zones/forecast/'+route.request.url.split('/')[-2],
+                    'updated':DAY+'T14:00:00Z',
+                    'periods':[{'name':'Today','detailedForecast':'NW wind 10 to 20 kt. Seas 7 ft.'}]
+                }}))
+        page.goto(self.url)
+        wind = page.locator('#home-wind button').first
+        expect(wind).to_contain_text('mph')
+        for zone in ('PZZ545','PZZ571'):
+            page.locator('#home-zone').select_option(zone)
+            panel=page.locator('#offshore-bulletin')
+            expect(panel.locator('pre')).to_have_text('Today — NW wind 12 to 23 mph. Seas 7 ft.')
+        page.locator('#home-zone-favorite').click()
+        page.evaluate("localStorage.setItem('testOffline','1')")
+        page.reload()
+        expect(page.locator('#home-conditions-status')).to_contain_text('Cached')
+        expect(wind).to_contain_text('mph')
+        page.locator('#home-zone-favorites button').click()
+        expect(page.locator('#offshore-bulletin')).to_contain_text('Cached copy · may be outdated.')
+        self.assertFalse(page.evaluate("localStorage.marinecastPublicForecastSnapshots.includes('Richmond')"))
+
+    def test_home_dashboard_portable_backup(self):
+        page=self.page
+        dashboard={'layout':'Ocean','layouts':{'Ocean':{'tides':True,'waterFirst':False}},'zones':['PZZ571']}
+        page.goto(self.url+'#backups')
+        page.evaluate("data=>localStorage.setItem('marinecastHomeDashboard',JSON.stringify(data))",dashboard)
+        with page.expect_download() as download:
+            page.locator('#backup').click()
+        payload=json.loads(Path(download.value.path()).read_text())
+        self.assertEqual(payload['dashboard'],dashboard)
+        page.evaluate("localStorage.removeItem('marinecastHomeDashboard')")
+        page.locator('#restore').set_input_files({'name':'backup.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
+        page.locator('#restore-preferences').check()
+        page.get_by_role('button',name='Restore backup',exact=True).click()
+        expect(page.locator('#backup-status')).to_have_text('Backup merged into this device.')
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastHomeDashboard)"),dashboard)
+
     def test_public_offshore_bulletin_is_regional_fresh_and_scoped(self):
         page = self.page
         page.goto(self.url)
@@ -650,7 +693,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3450', {cacheName: 'marine-iq-v3450'});
+                const response = await caches.match('./index.html?v=3450', {cacheName: 'marine-iq-v3451'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.5')) {
                     return true;
                 }
@@ -2337,7 +2380,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3450');
+            const cache = await caches.open('marine-iq-v3451');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=3449')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3450')) &&

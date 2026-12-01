@@ -4,7 +4,9 @@
 
 - Put fishing conditions first, retain the saved selection, and share the forecast date and time between Home and Forecast.
 - Add swipeable hourly wind, Bay/Delta/Ocean dashboard preferences, and collapsible tide and current readings.
-- Bring local location search, recents, favorites, GPS and map selection together, and add favorites for supported official offshore bulletin zones.
+- Bring local location search, recents, favorites, GPS and map selection together.
+- Add official regional forecasts and favorites for the verified marine catalog, label cached wind and regional forecasts, and include dashboard preferences in portable backups.
+- Bundle the ODbL text and exact Golden Gate bridge extract with visible attribution and updated software notices.
 
 ## 3.4.4 — Public forecast references
 
