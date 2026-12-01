@@ -2255,11 +2255,19 @@ class MarineCastTests(unittest.TestCase):
         page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
         expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
         self.assertTrue(page.evaluate(cached))
+        page.evaluate("void map.setView([37.819,-122.478],13,{animate:false})")
+        page.wait_for_function("""async () => basemap.contextReady &&
+            Boolean(await caches.match('./marine-map-context.json?v=1')) &&
+            Boolean(await caches.match('./marine-map-osm-bridge.json?v=1'))""")
         self.server.offline_app = True
         self.assertTrue(page.goto(self.url+"offline-check#locations").ok)
         expect(page.locator("#map .marine-map-source-status")).to_be_visible()
         page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
         expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+        page.evaluate("void map.setView([37.819,-122.478],13,{animate:false})")
+        page.wait_for_function("""() => basemap.contextReady &&
+            basemap.contextLand.getLayers().length > 0 &&
+            basemap.osmBridge.getLayers().length > 0""")
 
     def test_service_worker_caches_versioned_shell(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
