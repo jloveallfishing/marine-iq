@@ -56,15 +56,58 @@
   }
 
   const landmarks = [
-    ['Golden Gate',37.819,-122.478], ['San Pablo Bay',38.06,-122.38],
+    ['Golden Gate Bridge',37.819,-122.478,'top'], ['San Pablo Bay',38.06,-122.38],
     ['South San Francisco Bay',37.625,-122.181], ['Suisun Bay',38.08,-122.03],
     ['Franks Tract',38.047,-121.61], ['Mokelumne confluence',38.09,-121.57]
   ];
 
+  const contextAreas = {
+    bay: [[37.43,-122.65],[38.16,-122.05]],
+    farallon: [[37.62,-123.25],[37.84,-122.86]],
+    coast: [[36.22,-122.15],[36.64,-121.72]]
+  };
+  let contextRequest;
+  function loadContext() {
+    contextRequest ??= Promise.all([
+      fetch('./marine-map-context.json?v=1').then(response => {
+        if (!response.ok) throw Error('Map context unavailable');
+        return response.json();
+      }),
+      fetch('./marine-map-osm-bridge.json?v=1').then(response => {
+        if (!response.ok) throw Error('Public bridge layer unavailable');
+        return response.json();
+      }).then(data => {
+        if (data.version !== 1 || data.license !== 'ODbL-1.0' || !Array.isArray(data.bridges)) {
+          throw Error('Invalid public bridge layer');
+        }
+        return data.bridges.map(row => decodePath(row.path));
+      }).catch(() => [])
+    ]).then(([data,osm]) => {
+      const keys = ['bay','farallon','coast','bridges'];
+      if (data.version !== 1 || !keys.every(key => Array.isArray(data[key]) && data[key].length)) {
+        throw Error('Invalid public map context');
+      }
+      return {
+        land:Object.keys(contextAreas).flatMap(key => data[key].map(rings => rings.map(decodePath))),
+        bridges:data.bridges.map(decodePath), osm
+      };
+    }).catch(error => { contextRequest = undefined; throw error; });
+    return contextRequest;
+  }
+
   const Basemap = {
     onAdd(map) {
+      for (const [name, depth] of [['marineOverview',195],['marineContext',198]]) {
+        const pane = map.getPane(name) || map.createPane(name);
+        pane.style.zIndex = depth;
+      }
       this.overview.addTo(map);
-      this.detail.addTo(map);
+      this.contextLand.addTo(map);
+      this.contextBridges.addTo(map);
+      if (this.osmBridge.getLayers().length) this.osmBridge.addTo(map);
+      this.theme = new MutationObserver(() => this.updateTheme());
+      this.theme.observe(document.body, {attributes:true,attributeFilter:['class']});
+      this.updateTheme();
       this.control.addTo(map);
       this.status.addTo(map);
       this.regionalNames.addTo(map);
@@ -75,6 +118,10 @@
     onRemove(map) {
       map.off('moveend zoomend', this.updateDetails, this);
       map.removeLayer(this.overview);
+      map.removeLayer(this.contextLand);
+      map.removeLayer(this.contextBridges);
+      map.removeLayer(this.osmBridge);
+      this.theme.disconnect();
       map.removeLayer(this.detail);
       map.removeLayer(this.zones);
       map.removeLayer(this.regionalNames);
@@ -85,10 +132,28 @@
     updateDetails() {
       const map = this._map;
       this.updateZoneLabel();
+      if (!this.contextReady && !this.contextLoading && map.getZoom() >= 8 &&
+          Object.values(contextAreas).some(area => map.getBounds().intersects(area))) {
+        this.contextLoading = true;
+        loadContext().then(data => {
+          if (!this._map) return;
+          this.contextLand.addData({type:'MultiPolygon',coordinates:data.land});
+          this.contextBridges.addData({type:'MultiLineString',coordinates:data.bridges});
+          if (data.osm.length) {
+            this.osmBridge.addData({type:'MultiLineString',coordinates:data.osm});
+            this.osmBridge.addTo(this._map);
+          }
+          this.contextReady = true;
+          this.updateTheme();
+          this.updateDetails();
+        }).catch(() => {
+          // The generalized overview remains usable if the optional asset fails.
+        }).finally(() => { this.contextLoading = false; });
+      }
       const eligible = map.getZoom() >= 11 && map.getBounds().intersects(this.area);
       if (!eligible) {
         this.detail.remove();
-        this.label.textContent = 'Planning map · generalized shoreline';
+        this.label.textContent = this.contextReady ? 'Planning map · overview and NOAA context' : 'Planning map · generalized shoreline';
         return;
       }
       if (!map.hasLayer(this.detail)) this.detail.addTo(map);
@@ -103,7 +168,10 @@
         if (!this._map) return;
         this.data = data;
         if (this._map.hasLayer(this.detail)) this.renderWindow();
-        this.facilities.addData(data.facility.map(({name, publicLaunch, ...geometry}) => ({
+        this.facilities.addData([...data.facility, {
+          type:'Point', coordinates:[-121.69525,38.13936],
+          name:'Sandy Beach County Park', publicLaunch:true
+        }].map(({name, publicLaunch, ...geometry}) => ({
           type: 'Feature', properties: {name, publicLaunch}, geometry
         })));
         this.loaded = true;
@@ -116,6 +184,16 @@
         this.loading = false;
         if (this._map?.hasLayer(this.detail)) this.label.textContent = this.summary;
       });
+    },
+
+    updateTheme() {
+      const light = document.body.classList.contains('light');
+      this.overview.setStyle({fillColor:light?'#e6ecdb':'#3c584e',color:light?'#8ba394':'#648377'});
+      this.contextLand.setStyle({fillColor:light?'#e6ecdb':'#3c584e'});
+      this.contextBridges.setStyle({color:light?'#6d4f3d':'#f5bd85'});
+      this.osmBridge.setStyle({color:light?'#a94532':'#f7a388'});
+      this.water.setStyle({fillColor:light?'#7abacb':'#397891',color:light?'#5799ad':'#5c9aae'});
+      this.shore.setStyle({color:light?'#3c6567':'#a8c6a9'});
     },
 
     updateZoneLabel() {
@@ -142,6 +220,7 @@
       this.shore.clearLayers();
       if (water.length) this.water.addData({type:'MultiPolygon', coordinates:water.map(row => row.paths)});
       if (shore.length) this.shore.addData({type:'MultiLineString', coordinates:shore.flatMap(row => row.paths)});
+      this.updateTheme();
       this.window = renderBounds;
       this.windowZoom = zoom;
     }
@@ -151,12 +230,27 @@
     const base = new (L.Layer.extend(Basemap))();
     base.area = L.latLngBounds(area);
     base.overview = L.geoJSON(land, {
-      pane: 'tilePane', renderer: L.svg({pane: 'tilePane'}), interactive: false,
+      pane: 'marineOverview', renderer: L.canvas({pane: 'marineOverview'}), interactive: false,
       attribution: '<a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>',
       style: {
-        className: 'marine-local-land', color: '#688588', weight: 1,
+        color: '#688588', weight: 1,
         fillColor: '#9eb2a1', fillOpacity: 1
       }
+    });
+    const contextRenderer = L.canvas({pane:'marineContext',padding:0.1});
+    base.contextLand = L.geoJSON(null, {
+      pane:'marineContext', renderer:contextRenderer, interactive:false,
+      attribution:'NOAA ENC Direct',
+      style:{stroke:false,fill:true,fillOpacity:1}
+    });
+    base.contextBridges = L.geoJSON(null, {
+      pane:'marineContext', renderer:contextRenderer, interactive:false,
+      style:{fill:false,weight:2.5,opacity:0.95}
+    });
+    base.osmBridge = L.geoJSON(null, {
+      pane:'marineContext', renderer:contextRenderer, interactive:false,
+      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      style:{fill:false,weight:3.5,opacity:1}
     });
     const renderer = L.canvas({pane:'tilePane',padding:0.1});
     base.water = L.geoJSON(null, {
@@ -179,13 +273,14 @@
           fillColor:feature.properties.publicLaunch ? '#315b8f' : '#1d596d',fillOpacity:1}).bindPopup(label);
       }
     });
-    const placeLabel = ([name, lat, lon]) => {
+    const placeLabel = ([name, lat, lon, anchor]) => {
       const text = document.createElement('span');
       text.textContent = name;
-      return L.tooltip({permanent:true, direction:'center', className:'marine-public-landmark', interactive:false})
+      return L.tooltip({permanent:true,direction:anchor||'center',offset:anchor?[0,-5]:[0,0],
+        className:'marine-public-landmark',interactive:false})
         .setLatLng([lat, lon]).setContent(text);
     };
-    base.regionalNames = L.layerGroup([['Point Sur',36.306,-121.902], ['Farallon Islands',37.7,-123.0]].map(placeLabel));
+    base.regionalNames = L.layerGroup([['Point Sur',36.306,-121.902], ['Farallon Islands',37.7,-123.009,'top']].map(placeLabel));
     base.detail = L.layerGroup([base.water, base.shore, base.facilities, ...landmarks.map(placeLabel)]);
     base.zones = L.geoJSON(MarinePublicWeather.marineZones(), {
       interactive:true,

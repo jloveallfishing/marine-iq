@@ -6,6 +6,7 @@ on:
       - 'scripts/build_private_map_context.py'
       - 'marine-map-detail.json'
       - 'marine-map-context.json'
+      - 'marine-map-osm-bridge.json'
       - '.github/workflows/private-map-source-review.yml'
 
 permissions:

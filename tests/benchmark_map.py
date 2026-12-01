@@ -106,9 +106,9 @@ def run():
             "close_zoom": move("map.setZoom(14, {animate: false})"),
         }
         case.page.evaluate("map.setView([37.928,-122.4],9,{animate:false})")
-        case.page.locator("#map path.marine-local-land").first.wait_for(state="attached")
+        case.page.locator("#map .leaflet-marineOverview-pane canvas").first.wait_for(state="attached")
         results["local_basemap_kept_at_close_zoom"] = case.page.evaluate("""() => {
-            const land = document.querySelector('#map path.marine-local-land');
+            const land = document.querySelector('#map .leaflet-marineOverview-pane canvas');
             map.setZoom(16, {animate:false});
             return Boolean(land && land.isConnected);
         }""")
