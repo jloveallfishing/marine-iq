@@ -2,6 +2,12 @@
 
 ## 3.4.4 — Public forecast references
 
+- Prototype clearer light and dark marine maps with verified land, island and bridge geometry.
+
+- Limit local detail drawing to the nearby viewport and label selected public fishing landmarks and marine zones.
+
+- Prototype local Bay and Delta detail and optional official marine forecast boundaries.
+
 - Recover close-zoom wind coverage at the Point Sur offshore reference using published NWS cells.
 
 - Render the weather and MPA basemaps locally and require a deliberate Photon search for public places.

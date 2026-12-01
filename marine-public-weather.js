@@ -200,6 +200,10 @@ window.MarinePublicWeather = (() => {
   return Object.freeze({
     offshoreZone, offshoreProductList, offshoreSource, bulletin,
     resolve, advisoryZones, viewportCells,
+    marineZones: () => zones.filter(zone => /^PZZ\d{3}$/.test(zone.id)).map(zone => ({
+      type: 'Feature', properties: {id: zone.id},
+      geometry: {type: 'MultiPolygon', coordinates: zone.polygons}
+    })),
     gridUrl: ({cell}) => origin+cell.path,
     stationListUrl: ({cell}) => origin+cell.path+'/stations',
     alertsUrl: ids => origin+'/alerts/active?'+new URLSearchParams({zone:ids.join(',')})

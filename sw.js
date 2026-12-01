@@ -1,9 +1,9 @@
 const RELEASE = '3.4.4';
-const CACHE = 'marine-iq-v3446';
+const CACHE = 'marine-iq-v3449';
 const INDEX = './index.html?v=3440';
 const RULES_SCRIPT = './marine-rules.js?v=3440';
 const RULES_DATA = './fishing-rules.json?v=3440';
-const SHELL = [INDEX, './marine-public-weather.js?v=3445', './marine-motion.js?v=309', './marine-tiles.js?v=3442', './marine-mpa.js?v=3442',
+const SHELL = [INDEX, './marine-public-weather.js?v=3447', './marine-motion.js?v=309', './marine-tiles.js?v=3449', './marine-mpa.js?v=3442',
   RULES_SCRIPT, RULES_DATA, './beta-locked.html', './beta-offline.js?v=3440', './vendor/scrypt/scrypt.js', './beta.css?v=3440', './marine-workspace.js?v=3440', './marine-sync.js?v=3440', './vendor/tweetnacl/nacl-fast.min.js', './beta-photos.js?v=3440', './marine-catch.js?v=3440', './marine-data.js?v=3440',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png', './vendor/leaflet/images/marker-icon-2x.png',
@@ -13,6 +13,9 @@ const SHELL = [INDEX, './marine-public-weather.js?v=3445', './marine-motion.js?v
 const urls = new Set(SHELL.map(path => new URL(path, self.location.href).href));
 const snapshotCache = 'marinecast-mpa-v28';
 const boundaries = new URL('./mpa-boundaries.geojson?v=28', self.location.href).href;
+const mapDetail = new URL('./marine-map-detail.json?v=1', self.location.href).href;
+const mapContext = new URL('./marine-map-context.json?v=1', self.location.href).href;
+const mapOSMBridge = new URL('./marine-map-osm-bridge.json?v=1', self.location.href).href;
 const appRoot = new URL('./', self.location.href).pathname;
 const appIndex = new URL(INDEX, self.location.href).pathname;
 
@@ -91,6 +94,17 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const saved = await caches.match(request, {cacheName: snapshotCache});
       return saved || fetch(request);
+    })());
+  } else if ([mapDetail,mapContext,mapOSMBridge].includes(request.url)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const saved = await cache.match(request);
+      if (saved) return saved;
+      const response = await fetch(request);
+      if (response.ok && response.headers.get('Content-Type')?.includes('application/json')) {
+        try { await cache.put(request, response.clone()); } catch {}
+      }
+      return response;
     })());
   } else if (urls.has(request.url)) {
     event.respondWith(fromShell(request).then(response => response || fetch(request)));

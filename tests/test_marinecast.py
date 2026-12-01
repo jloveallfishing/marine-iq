@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3446", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3449", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -590,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3446'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3449'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -1971,9 +1971,70 @@ class MarineCastTests(unittest.TestCase):
                 return getComputedStyle(reading).color === getComputedStyle(sample).fill;
             }"""))
 
+    def test_private_map_detail_is_fixed_and_zone_layer_is_local(self):
+        page = self.page
+        detail_requests = []
+        def detail_fixture(route):
+            detail_requests.append(route.request.url)
+            route.fulfill(path=ROOT / "marine-map-detail.json", content_type="application/json")
+        page.route("**/marine-map-detail.json?*", detail_fixture)
+        self.open_map()
+        self.assertEqual(detail_requests, [])
+        zone_toggle = page.locator("#map .marine-zone-toggle")
+        zone_toggle.click()
+        expect(zone_toggle).to_have_attribute("aria-pressed", "true")
+        self.assertGreater(page.evaluate("basemap.zones.getLayers().length"), 5)
+        expect(page.locator("#map .leaflet-overlay-pane path").first).to_be_attached()
+        for lat, lon in [(37.928123,-122.400234),(38.155123,-121.690234)]:
+            page.evaluate("([lat,lon])=>choosePlace(['Synthetic private reference',lat,lon])", [lat, lon])
+            page.wait_for_function("""([lat,lon]) => {
+              const center = map.getCenter();
+              return map.getZoom()===12 && Math.abs(center.lat-lat)<0.001 && Math.abs(center.lng-lon)<0.001;
+            }""", arg=[lat,lon])
+            page.evaluate("([lat,lon])=>void map.setView([lat,lon],16,{animate:false})",[lat,lon])
+            expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+        page.evaluate("void map.setView([38.112,-121.65],13,{animate:false})")
+        page.wait_for_function("""map.getZoom() === 13 &&
+            basemap.water.getLayers().length > 0 &&
+            basemap.water.getLayers()[0].getLatLngs().length < basemap.data.water.length""")
+        page.evaluate("void map.setView([37.928,-122.4],14,{animate:false})")
+        page.wait_for_function("""basemap.shore.getLayers().length > 0 &&
+            basemap.shore.getLayers()[0].getLatLngs().length < basemap.data.shore.length""")
+        self.assertTrue(page.evaluate("""() => {
+          const layer = basemap.shore.getLayers()[0];
+          map.panBy([10,0],{animate:false});
+          return layer === basemap.shore.getLayers()[0];
+        }"""))
+        self.assertTrue(page.evaluate("basemap.facilities.getLayers().some(layer=>layer.feature.properties.publicLaunch)"))
+        self.assertEqual(len(detail_requests), 1)
+        self.assertEqual(urlparse(detail_requests[0]).query, "v=1")
+        page.evaluate("location.hash='mpa'")
+        expect(page.locator("#mpaMap .marine-map-source-status")).to_contain_text("Planning map")
+        self.assertFalse(any(host in {"tile.openstreetmap.org", "gis.charttools.noaa.gov", "hydro.nationalmap.gov"}
+                             for host, _, _ in self.requests))
+
+    def test_map_context_stays_local_and_supports_both_themes(self):
+        self.open_map()
+        page = self.page
+        page.wait_for_function("basemap.contextReady === true")
+        self.assertGreater(page.evaluate("basemap.contextLand.getLayers()[0].getLatLngs().length"), 400)
+        self.assertGreater(page.evaluate("basemap.contextBridges.getLayers()[0].getLatLngs().length"), 50)
+        self.assertGreater(page.evaluate("basemap.osmBridge.getLayers()[0].getLatLngs().length"), 0)
+        expect(page.locator("#map .leaflet-control-attribution")).to_contain_text("OpenStreetMap contributors")
+        dark = page.evaluate("basemap.contextLand.getLayers()[0].options.fillColor")
+        page.evaluate("document.body.classList.add('light')")
+        page.wait_for_function("color=>basemap.contextLand.getLayers()[0].options.fillColor!==color", arg=dark)
+        for lat, lon, zoom in [(37.819,-122.478,13),(37.69,-123.13,9),(36.5,-122.1,10)]:
+            page.evaluate("([lat,lon,z])=>void map.setView([lat,lon],z,{animate:false})",[lat,lon,zoom])
+        files = page.evaluate("""performance.getEntriesByType('resource')
+            .filter(e=>e.name.includes('marine-map-context.json')).map(e=>new URL(e.name).search)""")
+        self.assertEqual(files, ["?v=1"])
+        self.assertFalse(any(host in {"tile.openstreetmap.org", "gis.charttools.noaa.gov", "hydro.nationalmap.gov"}
+                             for host, _, _ in self.requests))
+
     def test_local_basemap_survives_zoom_without_third_party_tiles(self):
         self.open_map()
-        land = self.page.locator("#map path.marine-local-land").first
+        land = self.page.locator("#map .leaflet-marineOverview-pane canvas").first
         expect(land).to_be_attached()
         for zoom in (10, 16, 9):
             self.page.evaluate("zoom => map.setView([37.928,-122.4],zoom,{animate:false})", zoom)
@@ -2036,9 +2097,9 @@ class MarineCastTests(unittest.TestCase):
               map.setView([lat,lon],16,{animate:false});
               map.panBy([50,20],{animate:false});
             }""",[lat,lon])
-            expect(page.locator("#map path.marine-local-land").first).to_be_attached()
+            expect(page.locator("#map .leaflet-marineOverview-pane canvas").first).to_be_attached()
         page.evaluate("location.hash='mpa'")
-        expect(page.locator("#mpaMap path.marine-local-land").first).to_be_attached()
+        expect(page.locator("#mpaMap .leaflet-marineOverview-pane canvas").first).to_be_attached()
         page.locator("#mpaQuery").fill("Synthetic Secret Spot")
         page.locator("#mpaSearchButton").click()
         page.locator("#mpaOnlineSearch").click()
@@ -2179,6 +2240,35 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#mpaStatus")).to_contain_text("155 mapped areas")
         expect(page.locator("#mpaMap .leaflet-overlay-pane canvas")).to_be_attached()
 
+    def test_private_map_detail_is_lazy_and_available_after_origin_failure(self):
+        context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
+        self.addCleanup(context.close)
+        self.addCleanup(setattr, self.server, "offline_app", False)
+        page = context.new_page()
+        page.route("https://**/*", self.mock_provider)
+        page.goto(self.url)
+        page.wait_for_function("navigator.serviceWorker.controller !== null")
+        cached = "async () => Boolean(await caches.match('./marine-map-detail.json?v=1'))"
+        self.assertFalse(page.evaluate(cached))
+        page.evaluate("location.hash='locations'")
+        expect(page.locator("#map .marine-map-source-status")).to_be_visible()
+        page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
+        expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+        self.assertTrue(page.evaluate(cached))
+        page.evaluate("void map.setView([37.819,-122.478],13,{animate:false})")
+        page.wait_for_function("""async () => basemap.contextReady &&
+            Boolean(await caches.match('./marine-map-context.json?v=1')) &&
+            Boolean(await caches.match('./marine-map-osm-bridge.json?v=1'))""")
+        self.server.offline_app = True
+        self.assertTrue(page.goto(self.url+"offline-check#locations").ok)
+        expect(page.locator("#map .marine-map-source-status")).to_be_visible()
+        page.evaluate("void map.setView([38.047,-121.62],14,{animate:false})")
+        expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
+        page.evaluate("void map.setView([37.819,-122.478],13,{animate:false})")
+        page.wait_for_function("""() => basemap.contextReady &&
+            basemap.contextLand.getLayers().length > 0 &&
+            basemap.osmBridge.getLayers().length > 0""")
+
     def test_service_worker_caches_versioned_shell(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
         self.addCleanup(context.close)
@@ -2187,9 +2277,9 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3446');
+            const cache = await caches.open('marine-iq-v3449');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
-                Boolean(await cache.match('./marine-tiles.js?v=3442')) &&
+                Boolean(await cache.match('./marine-tiles.js?v=3449')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&
                 Boolean(await cache.match('./fishing-rules.json?v=3440'));
         }"""))

@@ -1,0 +1,66 @@
+name: Private map source review
+on:
+  pull_request:
+    paths:
+      - 'scripts/build_private_map_detail.py'
+      - 'scripts/build_private_map_context.py'
+      - 'marine-map-detail.json'
+      - 'marine-map-context.json'
+      - 'marine-map-osm-bridge.json'
+      - '.github/workflows/private-map-source-review.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install shapely==2.2.0
+      - run: python scripts/build_private_map_detail.py noaa-shore.json --shore-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-noaa-shoreline
+          path: noaa-shore.json
+          retention-days: 7
+      - run: python scripts/build_private_map_detail.py candidate-detail.json --shore-candidate noaa-shore.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-public-map-geometry
+          path: candidate-detail.json
+          retention-days: 7
+  context:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install shapely==2.2.0
+      - run: python scripts/build_private_map_context.py candidate-context.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-public-map-context
+          path: candidate-context.json
+          retention-days: 7
+  osm-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install shapely==2.2.0
+      - run: python scripts/build_private_map_context.py candidate-osm-bridge.json --osm-bridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-public-osm-bridge
+          path: candidate-osm-bridge.json
+          retention-days: 7
