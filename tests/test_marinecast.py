@@ -51,7 +51,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3440", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3441", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -345,6 +345,34 @@ class MarineCastTests(unittest.TestCase):
         page.evaluate("choosePlace(['Synthetic no-coverage test',35,-125])")
         expect(page.locator("#forecast-reference")).to_contain_text("unavailable")
 
+    def test_public_grid_catalog_matches_thirty_two_official_probes(self):
+        self.page.goto(self.url)
+        probes = json.loads((ROOT / "tests" / "public-weather-probes.json").read_text())
+        actual = self.page.evaluate("""probes => probes.map(([,lat,lon]) => [
+          MarinePublicWeather.resolve(lat,lon)?.cell.path.split('/').slice(-2).join('/') || null,
+          MarinePublicWeather.advisoryZones(lat,lon)
+        ])""", probes)
+        for ([name, _, _, expected, zone], [grid, zones]) in zip(probes, actual):
+            with self.subTest(place=name):
+                self.assertEqual(grid, expected)
+                self.assertIn(zone, zones)
+
+    def test_public_offshore_bulletin_is_regional_fresh_and_scoped(self):
+        page = self.page
+        page.goto(self.url)
+        now = "2026-12-01T12:00:00Z"
+        product = {
+            "issuingOffice": "KWBC", "productCode": "OFF", "issuanceTime": "2026-12-01T10:04:00Z",
+            "productText": "PZZ825-012115-\nNorth area\n.TODAY...N winds 10 to 20 kt.\n$$\nPZZ830-012115-\nSouth area\n.TODAY...E winds 25 kt.\n$$",
+        }
+        actual = page.evaluate("""([product,now]) => [
+          MarinePublicWeather.offshoreZone(37,-124.5),
+          MarinePublicWeather.bulletin(product,'PZZ830',Date.parse(now)).text,
+          MarinePublicWeather.bulletin(product,'PZZ830',Date.parse('2026-12-01T22:00:00Z')),
+          MarinePublicWeather.bulletin(product,'PZZ831',Date.parse(now))
+        ]""", [product, now])
+        self.assertEqual(actual, ["PZZ830", "South area\n.TODAY...E winds 29 mph.", None, None])
+
     def test_pan_and_zoom_load_new_points(self):
         self.open_map()
         grids = lambda: {path for host,path,_ in self.requests
@@ -547,7 +575,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3440'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3441'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -2110,7 +2138,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3440');
+            const cache = await caches.open('marine-iq-v3441');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=309')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&

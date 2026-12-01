@@ -21,3 +21,9 @@ High-zoom third-party map tiles still disclose the viewport and can follow the l
 4. Verify active official alerts and fallback links can be opened without paid access. Check unknown readings and unsupported waters, station predictions, short and long pans, and that any remaining tile, search and sync behavior matches the disclosed risks.
 
 No deployment is authorized by this change. Keep beta invitations disabled. Retain the existing 3.4.3 deployment and the identified 3.4.2 rollback candidate.
+
+### Expanded pilot
+
+The catalog now includes 77 verified public grid IDs and 29 zone geometries. Fixed public fixtures include 32 Bay, Delta, nearshore and offshore probes. At a verified public reference the official NWS point assignment takes precedence. In overlapping forecast-office footprints, the resolver uses an unambiguous matching official zone where possible and otherwise falls back to a labeled regional reference or no point forecast.
+
+PZZ825 and PZZ830 are selected using local official polygons. The app retrieves the shared NOAA OPC OFF/PZ6 product over api.weather.gov, validates office, product code, issuance and zone-section expiry, and displays the matched regional bulletin separately from point-hour charts. The app leaves missing hourly readings unavailable and links to the official bulletin.
