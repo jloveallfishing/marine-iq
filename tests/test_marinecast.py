@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3444", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3446", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -590,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3444'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3446'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -1914,6 +1914,20 @@ class MarineCastTests(unittest.TestCase):
         expect(popup).to_contain_text("Stale NWS forecast")
         expect(popup).to_contain_text("Wind 12 MPH")
 
+    def test_close_zoom_point_sur_uses_published_grid_without_point_requests(self):
+        self.published_geometry = True
+        self.open_map()
+        page = self.page
+        self.set_hour(0)
+        expected = "/gridpoints/MTR/84,47"
+        self.assertEqual(page.evaluate("MarinePublicWeather.resolve(36.5,-122.1)?.cell.path"), expected)
+        before = len(self.requests)
+        with page.expect_request(lambda request: urlparse(request.url).path == expected):
+            page.evaluate("map.setView([36.5,-122.1],14,{animate:false})")
+        expect(page.locator("#marineRefresh")).to_be_enabled()
+        page.wait_for_function(self.heat_has_color)
+        self.assertFalse(any(path.startswith("/points/") for _,path,_ in self.requests[before:]))
+
     def test_close_zoom_renders_supported_static_bearings_without_motion(self):
         page = self.page
         self.open_map()
@@ -2173,7 +2187,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3444');
+            const cache = await caches.open('marine-iq-v3446');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=3442')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&
