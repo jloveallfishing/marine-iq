@@ -45,6 +45,9 @@ def main():
             page.on("request",lambda r: remote.append(r.url) if r.url.startswith(("http://","https://")) and not r.url.startswith(origin) else
                 (pack_requests.append(r.url) if urlparse(r.url).path=="/region.pmtiles" else None))
             page.goto(origin)
+            page.locator("#pack-download").wait_for()
+            assert not pack_requests
+            page.locator("#pack-download").click()
             page.wait_for_function("window.reviewMetrics?.readyMs",timeout=20000)
             cold = page.evaluate("reviewMetrics")
             manifest = json.loads((Path(os.environ["MARINECAST_REGIONAL_ROOT"])/"region.json").read_text())
@@ -61,6 +64,27 @@ def main():
             page.wait_for_function("window.reviewMetrics?.readyMs",timeout=20000)
             warm = page.evaluate("reviewMetrics")
             assert len(pack_requests)==1, pack_requests
+            page.locator("#pack-download").click()
+            page.get_by_text("This device already has the latest verified map.").wait_for()
+            assert len(pack_requests) == 1
+            page.route("**/region.json", lambda route: route.fulfill(
+                json={**manifest, "bytes": 4, "sha256": "f" * 64}))
+            page.route("**/region.pmtiles", lambda route: route.fulfill(body="fake"))
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#pack-download").click()
+            page.get_by_text("Regional archive checksum mismatch.", exact=False).wait_for()
+            assert page.locator("#map canvas").is_visible()
+            assert len(pack_requests) == 2
+            page.unroute("**/region.json")
+            page.unroute("**/region.pmtiles")
+            page.route("**/region.json", lambda route: route.fulfill(
+                json={**manifest, "sha256": "f" * 64}))
+            page.evaluate("navigator.storage.estimate = async () => ({quota: 1, usage: 1})")
+            page.locator("#pack-download").click()
+            page.get_by_text("Insufficient estimated storage.", exact=False).wait_for()
+            assert len(pack_requests) == 2
+            page.evaluate("delete navigator.storage.estimate")
+            page.unroute("**/region.json")
             frames = page.evaluate("""async () => {
               const map=reviewMap;
               const gaps=[];
@@ -133,6 +157,12 @@ def main():
             assert all("38.112345" not in url and "-121.650123" not in url for url in wind_requests)
             assert not errors, errors
             assert not page.evaluate("reviewMetrics.errors"), page.evaluate("reviewMetrics.errors")
+            context.set_offline(False)
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#pack-remove").click()
+            page.locator("#pack-download").get_by_text("Download regional map").wait_for()
+            assert page.evaluate("localStorage.getItem('marinecastRegionalReviewPin')") is not None
+            assert len(pack_requests) == 2
             context.close()
 
             # The original's live tile requests, if permitted by the environment, are

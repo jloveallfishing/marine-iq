@@ -10,6 +10,9 @@ button,select{font:inherit;min-height:40px;padding:0 .5rem}
 #map{position:relative;height:70dvh;background:#234658}#center{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;text-shadow:0 0 4px #000;font-size:2rem;pointer-events:none}
 #map .public-label{pointer-events:none;background:#0a2736e8;color:#f2f8fc;font-size:.72rem;padding:3px 5px;border-radius:4px;white-space:nowrap}
 body.light{background:#edf6f9;color:#142932}body.light #map .public-label{background:#fff;color:#142932}
+#map .public-label[data-prominent=true]{font-size:.79rem;font-weight:700}
+#map .public-label[data-group=waterway]{font-style:italic;border:1px solid #87becb}
+.pack-controls{padding:.4rem .7rem}.pack-controls p{margin:.25rem 0}.pack-controls progress{width:min(18rem,95%)}
 footer{line-height:1.5;font-size:.83rem}a{color:inherit}
 </style>
 <header>
@@ -23,8 +26,13 @@ footer{line-height:1.5;font-size:.83rem}a{color:inherit}
 <label>Forecast zone <select id="zone"><option value="">Off</option></select></label>
 <a id="zone-link" referrerpolicy="no-referrer" target="_blank" rel="noopener noreferrer" hidden>Official zone forecast</a>
 </header>
-<main><div id="map"><span id="center" aria-hidden="true" hidden>⊕</span></div></main>
-<footer><div id="status" role="status">Loading regional map</div><div id="weather-status" role="status"></div><div id="selection" role="status"></div>
+<main><div class="pack-controls">
+<button id="pack-download" type="button" disabled>Download regional map</button>
+<button id="pack-remove" type="button" hidden>Remove downloaded maps</button>
+<progress id="pack-progress" aria-label="Map download progress" hidden></progress>
+<p id="pack-storage-status" role="status"></p>
+</div><div id="map"><span id="center" aria-hidden="true" hidden>⊕</span></div></main>
+<footer><div id="status" role="status">Choose a regional download to use the map offline.</div><div id="weather-status" role="status"></div><div id="selection" role="status"></div>
 Planning map only. <span id="dataset-credit" hidden>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a id="dataset-provider" href="https://docs.protomaps.com/basemaps/downloads">Protomaps</a> · <a id="dataset-download" download>Download exact archive (ODbL)</a>.</span> <a href="./map-data.html">OSM source and ODbL</a> · NOAA ENC Direct · USGS NHD · Natural Earth · California DBW.</footer>
 <script src="./maplibre-gl.js"></script><script src="./pmtiles.js"></script><script src="./marine-public-weather.js"></script><script type="module" src="./review.js"></script>
 </html>

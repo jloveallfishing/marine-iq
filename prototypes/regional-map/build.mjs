@@ -67,7 +67,14 @@ if(osm){
  Object.assign(layers,osm.layers);
 }
 const maxZoom=osm?15:14;
-const bounds=[-124.85,36.15,-121.15,38.60];
+const regions={
+ full:{label:'Bay, Delta and offshore',bounds:[-124.85,36.15,-121.15,38.60]},
+ 'bay-delta':{label:'San Francisco Bay and Delta',bounds:[-122.75,37.35,-121.15,38.60]},
+ coast:{label:'Golden Gate, coast and offshore',bounds:[-124.85,36.15,-121.65,38.56]}
+};
+const regionId=process.argv[4]??'full';
+if(!Object.hasOwn(regions,regionId))throw Error('Unknown predefined map region.');
+const {bounds,label:regionLabel}=regions[regionId];
 const x=(lon,z)=>Math.floor((lon+180)/360*2**z);
 const y=(lat,z)=>Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z);
 const fragments=new Map();
@@ -150,9 +157,9 @@ header[118]=9;header.writeInt32LE(-122.25e7,119);header.writeInt32LE(37.9e7,123)
 const archive=Buffer.concat([header,rootDir,meta,leafBytes,...tiles.map(t=>t.bytes)]);
 const sha256=createHash('sha256').update(archive).digest('hex');
 writeFileSync(resolve(destination,'region.pmtiles'),archive);
-writeFileSync(resolve(destination,'region.json'),JSON.stringify({sha256,bytes:archive.length,tiles:tiles.length,bounds,...(osm?{schema:'geofabrik',osmPbf:osm.source,osmPbfSha256:osm.sha256,license:osm.license,maxZoom}:{}),features:
+writeFileSync(resolve(destination,'region.json'),JSON.stringify({sha256,bytes:archive.length,tiles:tiles.length,bounds,regionId,regionLabel,...(osm?{schema:'geofabrik',osmPbf:osm.source,osmPbfSha256:osm.sha256,license:osm.license,maxZoom}:{}),features:
   featureCounts},null,2)+'\n');
-for(const name of ['index.html','review.js','review-sw.js','overlays.js','LICENSE-PMTiles.txt'])cpSync(resolve(here,name),resolve(destination,name));
+for(const name of ['index.html','review.js','review-sw.js','overlays.js','pack-storage.js','LICENSE-PMTiles.txt'])cpSync(resolve(here,name),resolve(destination,name));
 for(const [source,name] of [
   ['maplibre-gl/dist/maplibre-gl.js','maplibre-gl.js'],
   ['maplibre-gl/dist/maplibre-gl.css','maplibre-gl.css'],
@@ -166,13 +173,19 @@ const notices=resolve(destination,'notices');
 mkdirSync(notices);
 const lock=JSON.parse(readFileSync(resolve(here,'package-lock.json'),'utf8'));
 const inventory=[];
+const providedNotices={
+ 'node_modules/murmurhash-js':'LICENSE-murmurhash-js.txt',
+ 'node_modules/pmtiles':'LICENSE-PMTiles.txt'
+};
 for(const [key,value] of Object.entries(lock.packages)){
  if(!key)continue;
  const directory=resolve(here,key);
+ const provided=providedNotices[key];
+ if(provided)cpSync(resolve(here,provided),resolve(notices,provided));
  const files=readdirSync(directory).filter(name=>/^(license|copying|notice)(\.|$)/i.test(name));
  const id=key.replaceAll('/','_');
  for(const name of files)cpSync(resolve(directory,name),resolve(notices,id+'-'+name));
- inventory.push({package:key,version:value.version,license:value.license??null,files:files.map(name=>id+'-'+name)});
+ inventory.push({package:key,version:value.version,license:value.license??null,files:[...files.map(name=>id+'-'+name),...(provided?[provided]:[])]});
 }
 writeFileSync(resolve(notices,'inventory.json'),JSON.stringify(inventory,null,2)+'\n');
 console.log(archive.length,sha256,tiles.length);

@@ -2,6 +2,8 @@
 
 ## 3.4.4 — Public forecast references
 
+- In the regional map prototype, add opt-in verified downloads, update checks, local storage controls and higher-priority geographic labels.
+
 - In the architecture review branch, replace rectangular paint masks with the continuous overview and complete island outlines, reduce landmark overlap, and add selectable forecast zones with official links.
 
 - Prototype clearer light and dark marine maps with verified land, island and bridge geometry.
