@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.5 — Home and location review
+
+- Put fishing conditions first, retain the saved selection, and share the forecast date and time between Home and Forecast.
+- Add swipeable hourly wind, Bay/Delta/Ocean dashboard preferences, and collapsible tide and current readings.
+- Bring local location search, recents, favorites, GPS and map selection together, and add favorites for supported official offshore bulletin zones.
+
 ## 3.4.4 — Public forecast references
 
 - Prototype clearer light and dark marine maps with verified land, island and bridge geometry.

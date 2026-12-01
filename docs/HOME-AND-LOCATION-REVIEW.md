@@ -1,0 +1,9 @@
+# MarineCast 3.4.5 Home and location review
+
+This draft stacks on the private map branch at 66eaad1. Review the P1 difference against that branch. Promotion requires separate approval and the open P0 privacy, licensing and device checks.
+
+- Home restores the last saved selection through the existing location store and begins the same public-reference forecast request on entry. GPS remains user initiated. Conditions are the first section, with an explicit loading or unavailable state. The forecast wind strip renders when grid readings arrive, independently of the station and observation requests.
+- Home and Forecast share the selected date and master Pacific time. Existing graph-specific sliders remain independent. Location and date changes invalidate prior requests. The official wind strip preserves gaps and source units. Persistent forecast cache and an offline freshness policy are separate work.
+- The location panel uses existing local search, explicit public place lookup, GPS and map crosshair. It lists recent selections and existing favorites. Forecast providers still receive published grid, zone or station identifiers through the P0 resolver. Photon is still an explicit public-place lookup.
+- Bay, Delta and Ocean layouts can prioritize tide/current and remember the two sections’ fold state independently. Offshore favorites currently cover PZZ825 and PZZ830, the regions with the supported official NOAA bulletin parser. The zone selection does not change the selected point. Layout and zone favorites are local workspace preferences during review; they are not added to the portable backup format.
+- Review desktop keyboard horizontal scrolling and physical iPhone swiping, layout order, contrast, fold persistence, the two official offshore zones and missing-data behavior. No baseline records, map data, regulations, membership access, production infrastructure or invitation flags were changed.

@@ -1,8 +1,8 @@
-const RELEASE = '3.4.4';
-const CACHE = 'marine-iq-v3449';
-const INDEX = './index.html?v=3440';
-const RULES_SCRIPT = './marine-rules.js?v=3440';
-const RULES_DATA = './fishing-rules.json?v=3440';
+const RELEASE = '3.4.5';
+const CACHE = 'marine-iq-v3450';
+const INDEX = './index.html?v=3450';
+const RULES_SCRIPT = './marine-rules.js?v=3450';
+const RULES_DATA = './fishing-rules.json?v=3450';
 const SHELL = [INDEX, './marine-public-weather.js?v=3447', './marine-motion.js?v=309', './marine-tiles.js?v=3449', './marine-mpa.js?v=3442',
   RULES_SCRIPT, RULES_DATA, './beta-locked.html', './beta-offline.js?v=3440', './vendor/scrypt/scrypt.js', './beta.css?v=3440', './marine-workspace.js?v=3440', './marine-sync.js?v=3440', './vendor/tweetnacl/nacl-fast.min.js', './beta-photos.js?v=3440', './marine-catch.js?v=3440', './marine-data.js?v=3440',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
