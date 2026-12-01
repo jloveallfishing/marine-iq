@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.4 — Public forecast references
+
+- Resolve forecast, alert and wind map requests locally to verified public NWS references. Label regional and unavailable coverage while retaining exact local pins.
+
 ## 3.4.3 — Private Beta Invitations and Onboarding
 
 - Prepare owner-MFA invitation management with free, lifetime Pro and dated Pro options, recipient deduplication, throttled resend and administrative audit history.

@@ -14,6 +14,9 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = "2026-07-15"
+PUBLIC_CATALOG = json.loads((ROOT / "marine-public-weather.js").read_text().split(
+    "const catalog = ",1)[1].split(";\n  const origin",1)[0])
+PUBLIC_CELLS = {row[3]:row[4] for row in PUBLIC_CATALOG["cells"]}
 STATION = {"id": "TEST", "name": "Test station", "lat": 37.928, "lng": -122.4}
 SLOW_PROVIDER = r"""
     const originalFetch = window.fetch;
@@ -44,11 +47,11 @@ class Handler(SimpleHTTPRequestHandler):
         stale_worker = getattr(self.server, "stale_worker", False)
         stale_marker = getattr(self.server, "stale_marker", False) and route == "/release.json"
         if stale_marker or (stale_worker and self.path == "/sw.js") or (legacy and route in legacy_assets) or (stale_navigation and route == "/") or (
-            mixed and self.path == "/fishing-rules.json?v=3430"
+            mixed and self.path == "/fishing-rules.json?v=3440"
         ):
             file = ROOT / legacy_assets[route]
-            content = (file.read_bytes().replace(b"3.4.3", b"3.3.2")
-                       .replace(b"marine-iq-v3430", b"marine-iq-v3320").replace(b"v=3430", b"v=3320"))
+            content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
+                       .replace(b"marine-iq-v3440", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -116,18 +119,12 @@ class MarineCastTests(unittest.TestCase):
                 return route.fulfill(body=(ROOT / "icon-192.png").read_bytes(), content_type="image/png",
                                      headers={"Cache-Control": "public, max-age=604800"})
             return route.abort()
-        if host == "api.weather.gov" and path.startswith("/points/"):
+        if host == "api.weather.gov" and path in PUBLIC_CELLS:
             if self.rate_limit_points:
-                return route.fulfill(status=429, headers={
-                    "Retry-After": "120", "Access-Control-Expose-Headers": "Retry-After"
-                }, json={})
-            fixture = "test" if re.fullmatch(r"/points/-?\d+\.\d{4},-?\d+\.\d{4}", path) else "trip"
-            return route.fulfill(json={"properties": {
-                "forecastGridData": "https://api.weather.gov/gridpoints/" + fixture
-            }})
-        if host == "api.weather.gov" and path.startswith("/gridpoints/"):
-            if path == "/gridpoints/test" and self.map_response_status != 200:
-                return route.fulfill(status=self.map_response_status, json={})
+                return route.fulfill(status=429,headers={
+                    "Retry-After":"120","Access-Control-Expose-Headers":"Retry-After"},json={})
+            if self.map_response_status != 200:
+                return route.fulfill(status=self.map_response_status,json={})
             def field(unit, first, second):
                 return {"uom": unit, "values": [
                     {"validTime": DAY + "T07:00:00Z/PT1H", "value": first},
@@ -139,11 +136,9 @@ class MarineCastTests(unittest.TestCase):
                 "windDirection": field("wmoUnit:degree_(angle)", 90, None),
                 "windGust": field("wmoUnit:km_h-1", None, 40),
             }}
-            if path == "/gridpoints/test" and getattr(self, "published_geometry", False):
-                payload["geometry"] = {"type": "Polygon", "coordinates": [[
-                    [-122.42, 37.908], [-122.38, 37.908], [-122.38, 37.948],
-                    [-122.42, 37.948], [-122.42, 37.908]
-                ]]}
+            polygons=PUBLIC_CELLS[path]
+            payload["geometry"]={"type":"Polygon","coordinates":polygons[0]} if len(polygons)==1 else {
+                "type":"MultiPolygon","coordinates":polygons}
             return route.fulfill(json=payload)
         if host == "api.tidesandcurrents.noaa.gov" and params.get("type") in (["currentpredictions"], ["tidepredictions"]):
             return route.fulfill(json={"stations": [STATION]})
@@ -260,9 +255,8 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#pagecontext")).to_have_attribute("title",saved[0])
         expect(page.locator("#tide")).to_contain_text("Test station")
         expect(page.locator("#flow")).to_contain_text("Test station")
-        point=",".join(f"{value:.4f}".rstrip("0").rstrip(".") for value in target)
-        self.assertTrue(any(path==f"/points/{point}" for _,path,_ in self.requests))
-        self.assertTrue(any(params.get("point")==[point] for _,path,params in self.requests if path=="/alerts/active"))
+        self.assertFalse(any(path.startswith("/points/") for _,path,_ in self.requests))
+        self.assertFalse(any("point" in params for _,path,params in self.requests if path=="/alerts/active"))
         for product in ("predictions","currents_predictions"):
             self.assertTrue(any(params.get("station")==["TEST"] and params.get("product")==[product]
                                 for _,_,params in self.requests),product)
@@ -298,24 +292,73 @@ class MarineCastTests(unittest.TestCase):
         expect(page.locator("#favoriteMapLocation")).to_be_visible()
         page.get_by_role("button",name="Close",exact=True).tap()
 
+    def test_public_weather_egress_for_gps_favorites_restore_and_map(self):
+        page=self.page
+        self.context.grant_permissions(["geolocation"],origin=self.url.rstrip("/"))
+        self.context.set_geolocation({"latitude":37.928123,"longitude":-122.400234})
+        page.goto(self.url)
+        page.locator("#gps").click()
+        page.wait_for_function("""() => JSON.parse(localStorage.marinecastLastSpot||'null')?.[1]===37.928123""")
+        expect(page.locator("#forecast-reference")).to_contain_text("Richmond")
+        page.locator("#favorite").click()
+        page.goto(self.url+"#favorites")
+        page.locator("#favorites button").last.click()
+        page.reload()
+        expect(page.locator("#forecast-reference")).to_contain_text("Richmond")
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.marinecastLastSpot).slice(1)"),[37.928123,-122.400234])
+        for lat,lon,path,zone in [
+            (38.155001,-121.690001,"/gridpoints/STO/30,51","CAZ155"),
+            (37.620001,-122.550001,"/gridpoints/MTR/79,99","PZZ545"),
+            (37.650001,-123.050001,"/gridpoints/MTR/62,104","PZZ571"),
+        ]:
+            offset=len(self.requests)
+            page.evaluate("([lat,lon])=>choosePlace(['Synthetic privacy fixture',lat,lon])",[lat,lon])
+            expect(page.locator("#weather")).to_contain_text("NWS forecast cell")
+            actual=self.requests[offset:]
+            self.assertTrue(any(h=="api.weather.gov" and p==path for h,p,_ in actual),path)
+            self.assertTrue(any(p=="/alerts/active" and zone in q.get("zone",[""])[0].split(",")
+                                for _,p,q in actual),zone)
+        page.locator("#day").fill(DAY)
+        page.goto(self.url+"#locations")
+        page.evaluate("map.setView([37.65,-123.05],10,{animate:false});map.panBy([40,10],{animate:false})")
+        expect(page.locator("#marineStatus")).to_contain_text("loaded points")
+        weather=[(p,q) for host,p,q in self.requests if host=="api.weather.gov"]
+        self.assertTrue(weather)
+        for path,query in weather:
+            self.assertTrue(path in PUBLIC_CELLS or path=="/alerts/active" or
+                path.endswith("/stations") and path[:-9] in PUBLIC_CELLS or
+                re.fullmatch(r"/stations/[A-Z0-9]+/observations",path),path)
+            self.assertNotIn("point",query)
+
+    def test_public_weather_matches_verified_reference_and_labels_regional_fallback(self):
+        page=self.page
+        page.goto(self.url)
+        result=page.evaluate("""() => {
+            const local=MarinePublicWeather.resolve(37.928123,-122.400234,true);
+            const fallback=MarinePublicWeather.resolve(37.93,-122.43,true);
+            return [MarinePublicWeather.gridUrl(local),local.regional,fallback?.regional,
+                MarinePublicWeather.resolve(35,-125,true)];
+        }""")
+        self.assertEqual(result,["https://api.weather.gov/gridpoints/MTR/87,112",False,True,None])
+        page.evaluate("choosePlace(['Synthetic regional test',37.93,-122.43])")
+        expect(page.locator("#forecast-reference")).to_contain_text("Regional fallback")
+        page.evaluate("choosePlace(['Synthetic no-coverage test',35,-125])")
+        expect(page.locator("#forecast-reference")).to_contain_text("unavailable")
+
     def test_pan_and_zoom_load_new_points(self):
         self.open_map()
-        points = lambda: {path for host, path, _ in self.requests
-                          if host == "api.weather.gov" and path.startswith("/points/")}
-        initial = points()
-        self.assertGreaterEqual(len(initial), 20)
-        grids = [path for _, path, _ in self.requests if path == "/gridpoints/test"]
-        self.assertEqual(len(grids), 1)
-        with self.page.expect_request(re.compile(r"/points/34\.")):
-            self.page.evaluate("map.panTo([34, -119], {animate: false})")
+        grids = lambda: {path for host,path,_ in self.requests
+                         if host=="api.weather.gov" and path in PUBLIC_CELLS}
+        initial=grids()
+        self.assertGreater(len(initial),3)
+        with self.page.expect_request(lambda r: urlparse(r.url).path in PUBLIC_CELLS and urlparse(r.url).path not in initial):
+            self.page.evaluate("map.setView([36.82, -122.02], 9, {animate:false})")
         expect(self.page.locator("#marineRefresh")).to_be_enabled()
-        after_pan = points()
-        self.assertTrue(any(path.startswith("/points/34.") for path in after_pan - initial))
-        self.page.evaluate("map.setZoom(11, {animate: false})")
+        self.assertGreater(len(grids()),len(initial))
+        self.page.evaluate("map.setZoom(11, {animate:false})")
         self.page.wait_for_timeout(220)
         expect(self.page.locator("#marineRefresh")).to_be_enabled()
-        self.assertGreater(len(points()), len(after_pan))
-        self.assertLessEqual(len(points() - after_pan), 40)
+        self.assertFalse(any(path.startswith("/points/") for _,path,_ in self.requests))
 
     def test_slow_cached_pan_zoom_and_layer_switch(self):
         self.page.add_init_script(SLOW_PROVIDER)
@@ -353,11 +396,11 @@ class MarineCastTests(unittest.TestCase):
         self.page.add_init_script(SLOW_PROVIDER)
         self.open_map()
         offset = len(self.requests)
-        with self.page.expect_request(re.compile(r"/points/36\.")):
+        with self.page.expect_request(lambda r: urlparse(r.url).path in PUBLIC_CELLS):
             self.page.evaluate("""() => {
                 map.panTo([36.7, -122.2], {animate: false});
                 map.panTo([36.6, -122.1], {animate: false});
-                map.panTo([36.5, -122.1], {animate: false});
+                map.panTo([36.82, -122.02], {animate: false});
             }""")
         self.page.wait_for_function("""() => {
             const status = document.querySelector('#marineStatus').textContent;
@@ -365,26 +408,25 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(self.page.locator("#marineRefresh").is_disabled())
         expect(self.page.locator("#marineRefresh")).to_be_enabled(timeout=10000)
-        requests = [path for _, path, _ in self.requests[offset:] if path.startswith("/points/")]
-        self.assertGreater(len(requests), 3)
+        requests = [path for _, path, _ in self.requests[offset:] if path in PUBLIC_CELLS]
+        self.assertGreater(len(requests), 1)
         self.assertEqual(len(requests), len(set(requests)))
-        self.assertTrue(all(float(path.split("/")[-1].split(",")[0]) < 37.5
-                            for path in requests))
+        self.assertFalse(any(path.startswith("/points/") for _,path,_ in self.requests[offset:]))
 
     def test_rate_limit_suspends_new_provider_requests(self):
         self.open_map()
         self.rate_limit_points = True
         offset = len(self.requests)
-        with self.page.expect_request(re.compile(r"/points/34\.")):
-            self.page.evaluate("map.panTo([34, -119], {animate: false})")
+        with self.page.expect_request(lambda r: urlparse(r.url).path in PUBLIC_CELLS):
+            self.page.evaluate("map.setView([36.82,-122.02],9,{animate:false})")
         expect(self.page.locator("#marineRefresh")).to_be_enabled()
         expect(self.page.locator("#marineStatus")).to_contain_text("could not be refreshed")
-        first = [path for _, path, _ in self.requests[offset:] if path.startswith("/points/")]
+        first = [path for _, path, _ in self.requests[offset:] if path in PUBLIC_CELLS]
         self.assertGreaterEqual(len(first), 1)
         self.assertLessEqual(len(first), 3)
-        self.page.evaluate("map.panTo([33, -118], {animate: false})")
+        self.page.evaluate("map.panTo([37.2,-123], {animate:false})")
         self.page.wait_for_timeout(350)
-        requests = [path for _, path, _ in self.requests[offset:] if path.startswith("/points/")]
+        requests = [path for _, path, _ in self.requests[offset:] if path in PUBLIC_CELLS]
         self.assertEqual(requests, first)
 
     def test_stale_holdover_and_unavailable_new_hour(self):
@@ -505,8 +547,8 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3430', {cacheName: 'marine-iq-v3430'});
-                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.3')) {
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3440'});
+                if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
                 await new Promise(resolve => setTimeout(resolve, 100));
@@ -514,15 +556,15 @@ class MarineCastTests(unittest.TestCase):
             return false;
         }"""))
         expect(page.locator("#updateNotice")).to_be_visible()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.3 is ready")
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.4 is ready")
         self.assertTrue(page.evaluate("window.openPageFixture"))
         self.assertIn("Version 3.3.2", page.locator("#page-home > p").first.text_content())
         self.assertTrue(page.goto(self.url + "offline-check").ok)
-        self.assertIn("Version 3.4.3", page.locator("#page-home > p").first.text_content())
+        self.assertIn("Version 3.4.4", page.locator("#page-home > p").first.text_content())
         expect(page.locator("body")).to_have_class("light")
         self.server.stale_navigation = True
         page.goto(self.url)
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.4")
 
     def test_manual_update_applies_active_shell_at_permanent_url(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -540,9 +582,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_navigation = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateStatus")).to_contain_text("3.4.3 is ready", timeout=16000)
+        expect(page.locator("#updateStatus")).to_contain_text("3.4.4 is ready", timeout=16000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.4")
         expect(page).to_have_url(self.url + "#settings")
         for key, value in saved.items():
             stored = page.evaluate("key => localStorage.getItem(key)", key)
@@ -700,11 +742,11 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_worker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.3 is ready", timeout=18000)
-        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.4.3')"))
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.4 is ready", timeout=18000)
+        self.assertTrue(page.evaluate("navigator.serviceWorker.controller.scriptURL.endsWith('?release=3.4.4')"))
         page.locator("#applyNoticeUpdate").click()
         expect(page).to_have_url(self.url + "#settings")
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.4")
 
     def test_qualified_old_worker_updates_even_when_release_marker_is_stale(self):
         context = self.browser.new_context(**self.playwright.devices["iPhone 13"])
@@ -724,9 +766,9 @@ class MarineCastTests(unittest.TestCase):
         self.server.legacy_shell = False
         self.server.stale_marker = True
         page.get_by_role("button", name="Check for Updates").click()
-        expect(page.locator("#updateNotice")).to_contain_text("3.4.3 is ready", timeout=18000)
+        expect(page.locator("#updateNotice")).to_contain_text("3.4.4 is ready", timeout=18000)
         page.locator("#applyNoticeUpdate").click()
-        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.3")
+        expect(page.locator('meta[name="marinecast-version"]')).to_have_attribute("content", "3.4.4")
         expect(page).to_have_url(self.url + "#settings")
         self.assertEqual(page.evaluate("localStorage.getItem('marinecastAppearance')"), "light")
 
@@ -751,7 +793,7 @@ class MarineCastTests(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 725})
         page.goto(self.url + "#feedback")
-        expect(page.locator(".beta-label")).to_have_text("Beta · 3.4.3")
+        expect(page.locator(".beta-label")).to_have_text("Beta · 3.4.4")
         action = page.get_by_role("link", name="Change location/date", exact=True)
         box = action.bounding_box()
         self.assertLessEqual(box["x"] + box["width"], 320)
@@ -760,7 +802,7 @@ class MarineCastTests(unittest.TestCase):
             page.get_by_role("button", name="Download report").click()
         path = download.value.path()
         self.assertEqual(json.loads(path.read_text()), {
-            "version": "3.4.3", "type": "Bug", "description": "The map was blank."
+            "version": "3.4.4", "type": "Bug", "description": "The map was blank."
         })
         self.assertFalse(self.requests)
         for route, heading in [
@@ -1780,7 +1822,7 @@ class MarineCastTests(unittest.TestCase):
         page.evaluate("location.hash='locations'")
         page.get_by_role("button",name="Expand",exact=True).click()
         expect(page.locator("#marineMapShell")).to_have_class("expanded")
-        page.evaluate("map.setView([36.5,-122.1],9,{animate:false})")
+        page.evaluate("map.setView([37.9,-122.25],9,{animate:false})")
         page.wait_for_function("""() => {
             const bounds = document.querySelector('#map').getBoundingClientRect();
             const labels = [...document.querySelectorAll('.marine-wind-pin')].filter(pin=>{
@@ -1792,7 +1834,7 @@ class MarineCastTests(unittest.TestCase):
                 const r=pin.getBoundingClientRect();
                 return Number(r.left>bounds.left+bounds.width/2)+2*Number(r.top>bounds.top+bounds.height/2);
             }));
-            return labels.length>=12 && sectors.size===4;
+            return labels.length>=3 && sectors.size>=2;
         }""")
         expect(page.locator("#marineRefresh")).to_be_enabled()
 
@@ -1801,7 +1843,7 @@ class MarineCastTests(unittest.TestCase):
         self.open_map()
         self.set_hour(0)
         page = self.page
-        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.395)})")
+        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.4)})")
         popup = page.locator(".marine-inspection")
         expect(popup).to_contain_text("NWS modeled grid forecast")
         expect(popup).to_contain_text("Wind 12 MPH from 90°")
@@ -1812,19 +1854,10 @@ class MarineCastTests(unittest.TestCase):
         self.set_hour(2)
         expect(popup).to_contain_text("No wind or gust was published for this forecast hour")
         self.set_hour(0)
-        page.evaluate("""() => {
-            const get = window.fetch;
-            window.fetch = async (...args) => {
-                if (String(args[0]).includes('/points/37.9280,-122.3500')) {
-                    await new Promise(resolve => setTimeout(resolve,350));
-                    return new Response('{}',{status:404});
-                }
-                return get(...args);
-            };
-        }""")
-        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.35)})")
-        expect(popup).to_contain_text("Checking NWS forecast for this point")
+        before=len(self.requests)
+        page.evaluate("map.fire('click', {latlng: L.latLng(34.1, -119.2)})")
         expect(popup).to_contain_text("NWS forecast unavailable at this point")
+        self.assertFalse(any(path.startswith("/points/") for _,path,_ in self.requests[before:]))
         page.evaluate("Date.now = () => performance.timeOrigin + performance.now() + 11 * 60000")
         self.set_hour(0)
         page.evaluate("""() => {
@@ -1834,14 +1867,14 @@ class MarineCastTests(unittest.TestCase):
                 return get(...args);
             };
         }""")
-        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.395)})")
+        page.evaluate("map.fire('click', {latlng: L.latLng(37.928, -122.4)})")
         expect(popup).to_contain_text("Stale NWS forecast")
         expect(popup).to_contain_text("Wind 12 MPH")
 
     def test_close_zoom_renders_supported_static_bearings_without_motion(self):
         page = self.page
         self.open_map()
-        page.evaluate("map.setZoom(13,{animate:false})")
+        page.evaluate("map.setView([37.928,-122.4],13,{animate:false})")
         expect(page.locator("#marineRefresh")).to_be_enabled()
         page.wait_for_function("""() => {
             const c = document.querySelector('.marine-bearing');
@@ -2077,11 +2110,11 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3430');
+            const cache = await caches.open('marine-iq-v3440');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=309')) &&
-                Boolean(await cache.match('./marine-rules.js?v=3430')) &&
-                Boolean(await cache.match('./fishing-rules.json?v=3430'));
+                Boolean(await cache.match('./marine-rules.js?v=3440')) &&
+                Boolean(await cache.match('./fishing-rules.json?v=3440'));
         }"""))
         page.evaluate("localStorage.setItem('marinecastAppearance', 'light')")
         response = page.goto(self.url + "offline-check")
