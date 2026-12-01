@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3449", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v34410", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -590,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3449'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v34410'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -2013,11 +2013,31 @@ class MarineCastTests(unittest.TestCase):
         self.assertFalse(any(host in {"tile.openstreetmap.org", "gis.charttools.noaa.gov", "hydro.nationalmap.gov"}
                              for host, _, _ in self.requests))
 
+    def test_private_map_zone_selection_does_not_change_fishing_location(self):
+        self.open_map()
+        page=self.page
+        page.locator("#map .marine-zone-toggle").click()
+        coordinate = page.evaluate("spots[+$('spot').value].slice(1,3)")
+        page.evaluate("""() => basemap.zones.getLayers().find(layer=>layer.feature.properties.id==='PZZ545')
+            .fire('click',{latlng:L.latLng(37.72,-122.63)})""")
+        expect(page.get_by_role('link', name='Open official regional forecast')).to_have_attribute(
+            'href','https://api.weather.gov/zones/marine/PZZ545/forecast')
+        self.assertEqual(page.evaluate("spots[+$('spot').value].slice(1,3)"),coordinate)
+        page.locator('#pinmode').click()
+        page.evaluate("""() => basemap.zones.getLayers().find(layer=>layer.feature.properties.id==='PZZ545')
+            .fire('click',{latlng:L.latLng(37.72,-122.63)})""")
+        expect(page.get_by_role('link', name='Open official regional forecast')).to_have_count(0)
+        expect(page.locator('#useMapLocation')).to_be_visible()
+
     def test_map_context_stays_local_and_supports_both_themes(self):
         self.open_map()
         page = self.page
         page.wait_for_function("basemap.contextReady === true")
-        self.assertGreater(page.evaluate("basemap.contextLand.getLayers()[0].getLatLngs().length"), 400)
+        self.assertGreater(page.evaluate("basemap.contextLand.getLayers()[0].getLatLngs().length"), 0)
+        self.assertTrue(page.evaluate("""basemap.contextLand.getLayers()[0].getLatLngs().flat(2)
+            .every(p=>p.lat>37.62002&&p.lat<37.83998&&p.lng>-123.24998&&p.lng<-122.86002)"""))
+        self.assertTrue(page.evaluate("basemap.gateWater === undefined"))
+        expect(page.get_by_role('link', name='Data and ODbL license')).to_have_attribute('href','./map-data.html')
         self.assertGreater(page.evaluate("basemap.contextBridges.getLayers()[0].getLatLngs().length"), 50)
         self.assertGreater(page.evaluate("basemap.osmBridge.getLayers()[0].getLatLngs().length"), 0)
         expect(page.locator("#map .leaflet-control-attribution")).to_contain_text("OpenStreetMap contributors")
@@ -2277,7 +2297,7 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3449');
+            const cache = await caches.open('marine-iq-v34410');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
                 Boolean(await cache.match('./marine-tiles.js?v=3449')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&

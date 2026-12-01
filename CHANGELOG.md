@@ -2,6 +2,8 @@
 
 ## 3.4.4 — Public forecast references
 
+- In the architecture review branch, replace rectangular paint masks with the continuous overview and complete island outlines, reduce landmark overlap, and add selectable forecast zones with official links.
+
 - Prototype clearer light and dark marine maps with verified land, island and bridge geometry.
 
 - Limit local detail drawing to the nearby viewport and label selected public fishing landmarks and marine zones.
