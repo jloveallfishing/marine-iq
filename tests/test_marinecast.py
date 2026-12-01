@@ -1992,8 +1992,8 @@ class MarineCastTests(unittest.TestCase):
         self.assertTrue(page.evaluate("""basemap.water.getLayers().length > 0 &&
             basemap.water.getLayers()[0].getLatLngs().length < basemap.data.water.length"""))
         page.evaluate("void map.setView([37.928,-122.4],14,{animate:false})")
-        self.assertTrue(page.evaluate("""basemap.shore.getLayers().length > 0 &&
-            basemap.shore.getLayers()[0].getLatLngs().length < basemap.data.shore.length"""))
+        page.wait_for_function("""basemap.shore.getLayers().length > 0 &&
+            basemap.shore.getLayers()[0].getLatLngs().length < basemap.data.shore.length""")
         self.assertTrue(page.evaluate("""() => {
           const layer = basemap.shore.getLayers()[0];
           map.panBy([10,0],{animate:false});
