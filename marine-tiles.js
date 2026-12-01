@@ -62,9 +62,7 @@
   ];
 
   const contextAreas = {
-    bay: [[37.43,-122.65],[38.16,-122.05]],
-    farallon: [[37.62,-123.25],[37.84,-122.86]],
-    coast: [[36.22,-122.15],[36.64,-121.72]]
+    farallon: [[37.62,-123.25],[37.84,-122.86]]
   };
   let contextRequest;
   function loadContext() {
@@ -88,12 +86,16 @@
         throw Error('Invalid public map context');
       }
       return {
-        land:Object.keys(contextAreas).flatMap(key => data[key].map(rings => rings.map(decodePath))),
+        // Keep only complete islands. Discard polygons ending against the extraction edge.
+        land:data.farallon.map(rings => rings.map(decodePath)).filter(rings =>
+          rings.flat().every(([lon,lat]) => lat>37.62002&&lat<37.83998&&lon>-123.24998&&lon<-122.86002)),
         bridges:data.bridges.map(decodePath), osm
       };
     }).catch(error => { contextRequest = undefined; throw error; });
     return contextRequest;
   }
+
+  const mapIsPicking = map => map?.getContainer().closest('#marineMapShell')?.querySelector('#pinmode')?.getAttribute('aria-pressed')==='true';
 
   const Basemap = {
     onAdd(map) {
@@ -102,7 +104,6 @@
         pane.style.zIndex = depth;
       }
       this.overview.addTo(map);
-      if (this.contextReady) this.gateWater.addTo(map);
       this.contextLand.addTo(map);
       this.contextBridges.addTo(map);
       if (this.osmBridge.getLayers().length) this.osmBridge.addTo(map);
@@ -112,14 +113,13 @@
       this.control.addTo(map);
       this.status.addTo(map);
       this.regionalNames.addTo(map);
-      map.on('moveend zoomend', this.updateDetails, this);
+      map.on('moveend zoomend resize', this.updateDetails, this);
       this.updateDetails();
     },
 
     onRemove(map) {
-      map.off('moveend zoomend', this.updateDetails, this);
+      map.off('moveend zoomend resize', this.updateDetails, this);
       map.removeLayer(this.overview);
-      map.removeLayer(this.gateWater);
       map.removeLayer(this.contextLand);
       map.removeLayer(this.contextBridges);
       map.removeLayer(this.osmBridge);
@@ -134,12 +134,12 @@
     updateDetails() {
       const map = this._map;
       this.updateZoneLabel();
+      this.updateLandmarks();
       if (!this.contextReady && !this.contextLoading && map.getZoom() >= 8 &&
-          Object.values(contextAreas).some(area => map.getBounds().intersects(area))) {
+          (map.getBounds().intersects(this.area)||map.getBounds().intersects(contextAreas.farallon))) {
         this.contextLoading = true;
         loadContext().then(data => {
           if (!this._map) return;
-          this.gateWater.addTo(this._map);
           this.contextLand.addData({type:'MultiPolygon',coordinates:data.land});
           this.contextBridges.addData({type:'MultiLineString',coordinates:data.bridges});
           if (data.osm.length) {
@@ -192,7 +192,6 @@
     updateTheme() {
       const light = document.body.classList.contains('light');
       this.overview.setStyle({fillColor:light?'#e6ecdb':'#3c584e',color:light?'#8ba394':'#648377'});
-      this.gateWater.setStyle({fillColor:light?'#bbdce5':'#183947'});
       this.contextLand.setStyle({fillColor:light?'#e6ecdb':'#3c584e'});
       this.contextBridges.setStyle({color:light?'#6d4f3d':'#f5bd85'});
       this.osmBridge.setStyle({color:light?'#a94532':'#f7a388'});
@@ -210,6 +209,30 @@
       this.zoneButton.textContent = ids.length ? 'Zones · ' + ids.join(', ') : 'Forecast zones';
     },
 
+    updateLandmarks() {
+      const map = this._map, size = map.getSize(), accepted = [];
+      const next = new Set();
+      for (const [name,lat,lon,anchor] of this.publicNames) {
+        const point = map.latLngToContainerPoint([lat,lon]);
+        const halfWidth = Math.min(95,name.length*3.4+8);
+        const box = {left:point.x-halfWidth,right:point.x+halfWidth,top:point.y-23,bottom:point.y+12};
+        if(box.left<0||box.right>size.x||box.top<0||box.bottom>size.y)continue;
+        if(accepted.some(a=>a.left<=box.right&&a.right>=box.left&&a.top<=box.bottom&&a.bottom>=box.top))continue;
+        accepted.push(box);
+        next.add(name);
+        if(!this.visibleNames.has(name)){
+          const label=this.placeLabel([name,lat,lon,anchor]);
+          this.regionalNames.addLayer(label);
+          this.visibleNames.set(name,label);
+        }
+      }
+      for(const [name,label] of this.visibleNames){
+        if(!next.has(name)){
+          this.regionalNames.removeLayer(label);
+          this.visibleNames.delete(name);
+        }
+      }
+    },
     renderWindow() {
       const bounds = this._map.getBounds();
       const zoom = this._map.getZoom();
@@ -242,12 +265,6 @@
       }
     });
     const contextRenderer = L.canvas({pane:'marineContext',padding:0.1});
-    // Within the reviewed Golden Gate box, the ENC polygons replace the coarse
-    // overview coastline. Draw the ocean behind them to avoid two shorelines.
-    base.gateWater = L.rectangle([[37.79,-122.52],[37.85,-122.445]], {
-      pane:'marineContext',renderer:contextRenderer,interactive:false,
-      stroke:false,fill:true,fillOpacity:1
-    });
     base.contextLand = L.geoJSON(null, {
       pane:'marineContext', renderer:contextRenderer, interactive:false,
       attribution:'NOAA ENC Direct',
@@ -259,7 +276,7 @@
     });
     base.osmBridge = L.geoJSON(null, {
       pane:'marineContext', renderer:contextRenderer, interactive:false,
-      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="./map-data.html">Data and ODbL license</a>',
       style:{fill:false,weight:3.5,opacity:1}
     });
     const renderer = L.canvas({pane:'tilePane',padding:0.1});
@@ -290,16 +307,33 @@
         className:'marine-public-landmark',interactive:false})
         .setLatLng([lat, lon]).setContent(text);
     };
-    base.regionalNames = L.layerGroup([['Point Sur',36.306,-121.902], ['Farallon Islands',37.7,-123.009,'top']].map(placeLabel));
-    base.detail = L.layerGroup([base.water, base.shore, base.facilities, ...landmarks.map(placeLabel)]);
+    base.publicNames = [...landmarks,['Farallon Islands',37.7,-123.009,'top'],['Point Sur',36.306,-121.902]];
+    base.placeLabel = placeLabel;
+    base.visibleNames = new Map();
+    base.regionalNames = L.layerGroup();
+    base.detail = L.layerGroup([base.water, base.shore, base.facilities]);
     base.zones = L.geoJSON(MarinePublicWeather.marineZones(), {
       interactive:true,
       attribution:'NOAA NWS forecast-zone boundaries',
-      style:{color:'#e4bb58',weight:2,dashArray:'5 5',fill:false},
+      style:{color:'#e4bb58',weight:2,dashArray:'5 5',fill:true,fillOpacity:0},
       onEachFeature(feature, layer) {
         const text = document.createElement('span');
         text.textContent = 'NWS marine forecast zone ' + feature.properties.id;
         layer.bindTooltip(text);
+        // Keep weather-map inspection and crosshair selection independent of this layer.
+        layer.options.bubblingMouseEvents = false;
+        layer.on('click', event => {
+          if (mapIsPicking(base._map)) return;
+          const id=feature.properties.id;
+          const node=document.createElement('div'), label=document.createElement('strong'), link=document.createElement('a');
+          label.textContent='NWS forecast zone '+id;
+          link.textContent='Open official regional forecast';
+          link.href=['PZZ825','PZZ830'].includes(id)?MarinePublicWeather.offshoreSource:
+            'https://api.weather.gov/zones/marine/'+id+'/forecast';
+          link.target='_blank';link.rel='noopener noreferrer';
+          node.append(label,document.createElement('br'),link);
+          L.popup({autoPan:false}).setLatLng(event.latlng).setContent(node).openOn(base._map);
+        });
       }
     });
     base.control = L.control({position:'topright'});

@@ -1,0 +1,48 @@
+# MarineCast map provider and cost review
+
+## Recommendation
+
+Use MapLibre GL JS with one complete, versioned ODbL regional PMTiles archive downloaded to the device and opened locally. Give it one public-data manifest with a fixed URL, size and digest. Keep the existing vector fallback for unprepared devices and WebGL loss. Keep pins and the existing public NWS/station resolver outside the basemap and keep glyphs and sprites local. Start with Bay, Delta and the coastal/offshore corridor. Scale to a nationwide low-detail overview plus coarse, explicitly installed region packs with geographic overlap. Region choice still reveals a broad area to the file host; after installation, panning, zooming and pin selection should send no basemap requests. A stored pack may be evicted by the browser. Warn before offshore use if it is missing or stale.
+
+Use existing Pages for a small fixed archive and choose R2 after a measured archive exceeds the Pages 25 MiB single-asset cap, or when nationwide version retention warrants object storage. Provision no paid plan until owner approval. If managed cartography is necessary, compare MapTiler and Mapbox using only public test cameras. A hosted basemap would require explicit informed opt-in in the product and privacy review, since its tile requests disclose the visible area. A private endpoint or self-hosted range service still reveals the range or tile IDs to infrastructure. Keep approved public and open-data sources independently auditable.
+
+## Monthly scenario estimates in USD
+
+Eight map initializations per active user per month. Hosted session and request modes are alternatives; MapTiler session billing assumes its qualifying SDK. Third-party renderer example assumes 30 billable vector API units per initialization. R2 model assumes Standard storage, two whole-pack downloads per active user or, in the separate range scenario, 80 uncached reads per initialization, at most 10,000 Class A operations, and no existing usage against the allowances. National model assumes 30 GB stored including retained releases. Taxes, geocoding, imagery add-ons, support, build compute and engineering labor are excluded. Values are estimates, not quotes.
+
+| Map delivery | 10 | 100 | 1,000 | 5,000 | 10,000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Monthly initializations | 80 | 800 | 8,000 | 40,000 | 80,000 |
+| Pages static regional packs within existing limits | $0 | $0 | $0 | $0 | $0 |
+| R2 regional fixed packs, less than 10 GB total | $0 | $0 | $0 | $0 | $0 |
+| R2 nationwide, 30 GB total, storage and reads only | $0.30 | $0.30 | $0.30 | $0.30 | $0.30 |
+| Mapbox GL JS per map load | $0 | $0 | $0 | $0 | $150 |
+| MapTiler Flex via session billing | $30 | $30 | $30 | $67.50 | $167.50 |
+| MapTiler Flex via third-party renderer, request example | $30 | $30 | $30 | $135 | $315 |
+
+R2's 10 GB-month and 10 million Class B allowance covers 20,000 whole archive downloads and also the modeled 6.4 million range reads at 10,000 users. Range requests are the separate, less private design. Class A allowance is 1 million monthly, egress from R2 itself is free, and Standard storage above the allowance is $0.015 per GB-month. A Worker/proxy can charge separately. As a sensitivity, a Worker invoked for every modeled range read would average about 213,000 requests per day at 10,000 users, above the 100,000/day Free limit. Workers Paid starts at $5 and includes 10 million monthly requests and a CPU allowance. That is a separate approval, and burst/CPU charges must be modeled. A fixed pack needs very few requests but can transfer ~293 GiB for 20,000 downloads of a 15 MiB pack. At 20 launches per user, hosted 10,000-user estimates are $650 Mapbox and $467.50 MapTiler session billing. Browser caches, plan eligibility, billing units and traffic distribution can affect real cost.
+
+- **$0** supports a free static regional pilot and an online Mapbox comparison within its map-load allowance, subject to commercial terms and explicit approval before provisioning an account.
+- **$10** has room for measured R2 storage and a possible $5 proxy if genuinely needed. It does not purchase a better basemap by itself. Avoid an unnecessary request proxy for fixed regional files.
+- **$25** is practical as a cap for early map storage/compute and test headroom. It falls below the current MapTiler Flex minimum.
+- **$50** can support a limited $30 MapTiler evaluation and some overage. It does not cover the modeled 5,000-user hosted session estimates for MapTiler and cannot support heavy use in all scenarios. Mapbox stays under $50 up to 60,000 monthly map loads under the quoted rates.
+
+Official rates: [Mapbox map loads](https://www.mapbox.com/pricing), [MapTiler pricing and extra usage](https://www.maptiler.com/cloud/pricing/), [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Pages limits](https://developers.cloudflare.com/pages/platform/limits/).
+
+## Operational and device comparison
+
+| Approach | Detail and ease of use | Privacy and offline | Licensing, operations and growth |
+| --- | --- | --- | --- |
+| Mapbox GL JS hosted streets | Professionally styled, nationwide labels and easy online setup. Delta channel outlines, marina access and offshore names still require spot checks. WebGL performance and cold network behavior on the target iPhone are unmeasured. | Tile requests depend on viewport; keeping pins private does not eliminate that disclosure. No assumed offline archive for the current PWA. Mapbox's native SDK offline allowances and redistribution restrictions do not grant PWA packaging rights. | Proprietary service and SDK terms, attribution and product usage controls. Low cartography maintenance, provider dependence and metered national traffic. |
+| MapTiler Cloud Flex | Professionally maintained street/outdoor coverage and styling; paid commercial entry. Inspect the same marine locations. Native performance unmeasured. | Hosted tiles expose viewed areas. No offline/redistribution right assumed under Cloud. Its separately licensed on-prem data/server has quote-dependent terms for a nationwide customer-facing app. | Provider handles map refresh. SDK choice changes metering. Custom terms and support need review at larger scale. |
+| MapLibre + local PMTiles on Pages or R2 | Styling and labels can approach hosted quality when source quality, tile build and label styling are verified. Select coastline, islands, detailed water and verified facilities. GPU rendering and local archive reads are promising; archive transfer and first decode may be slower. Native frame pacing, memory and storage eviction are unmeasured. | Broad region visible at installation, zero viewport-linked tile reads by design once loaded and stored. Offline basemap supported after preparation, forecasts remain subject to freshness. | MapLibre GL JS and PMTiles reference implementations BSD-3-Clause, OSM data ODbL. Distribute exact applicable data/derivative and attribution, with provenance and dependency notices. Operator builds, validates, updates, versions and rolls back regional packs. Nationwide scale requires coarse regional packages plus a continuous overview. |
+| Self-hosted online PMTiles ranges or XYZ tiles | Same potential data detail and style with fast selective downloads. CDN latency and cache hit rates affect navigation. | Tile coordinates or range offsets can reveal the viewport to the host. Offline storage still needs a separate pack and license. | Low origin complexity with static ranges, higher if maintaining a tile server. R2 helps storage and egress. Meter reads and proxy CPU. |
+| Existing bounded Leaflet vectors | Useful fallback, small payload, insufficient continuous shoreline and label detail for parity. | Runs locally and can cache reviewed assets. | Lowest ongoing cost. Scoped licensing already documented. Broader coverage would require prototype architecture changes. |
+
+Public documents: [MapLibre BSD license and renderer](https://github.com/maplibre/maplibre-gl-js), [PMTiles project and license](https://github.com/protomaps/PMTiles), [Mapbox browser support](https://docs.mapbox.com/help/dive-deeper/mapbox-browser-support/), [Mapbox native offline constraints](https://docs.mapbox.com/ios/maps/guides/offline/concepts/), [MapTiler Cloud terms](https://www.maptiler.com/terms/cloud/), [MapTiler on-prem plans](https://www.maptiler.com/data/pricing/), [OSM license](https://www.openstreetmap.org/copyright).
+
+## Test gate
+
+Use the same physical iPhone and public cameras across 3.4.3, the local archive and a hosted comparison if approved. Include cold download on constrained mobile data, warm pan/zoom, airplane-mode Home Screen relaunch, memory pressure, and recovery after storage eviction and WebGL loss. Record bytes, first useful paint, p95 frame interval, location selection, label collision, interaction under particles, official zone and wind/gust accuracy, and every outbound URL category. Acceptance requires no private coordinates or viewport-driven tile/glyph/sprite requests in local mode, and no unsupported water or forecast readings.
+
+The optional Chromium spike in tests/check_local_pmtiles.py decoded a synthetic vector tile from a PMTiles 4.5.0 browser FileSource with zero HTTP calls. It does not benchmark MapLibre rendering or real regional datasets. No map SDK or data dependencies were added to the app. Geofabrik extraction and a full prototype remain open. Previously passed encrypted-sync and P1 Home regressions carry forward; hosted sync and physical iPhone acceptance remain separate RED gates.
