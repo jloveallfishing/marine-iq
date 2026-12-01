@@ -3,6 +3,7 @@
 ## 3.4.4 — Public forecast references
 
 - Resolve forecast, alert and wind map requests locally to verified public NWS references. Label regional and unavailable coverage while retaining exact local pins.
+- Clarify the Northern Dungeness crab emergency closure using the CDFW notice and in-season update. Flag the conflicting summary latitude.
 
 ## 3.4.3 — Private Beta Invitations and Onboarding
 

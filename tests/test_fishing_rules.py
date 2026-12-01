@@ -64,6 +64,19 @@ class FishingRulesTests(unittest.TestCase):
                     })
 
 
+    def test_northern_crab_closure_uses_emergency_notice_boundary(self):
+        snapshot = json.loads((Path(__file__).resolve().parents[1] / "fishing-rules.json").read_text())
+        entries = snapshot["entries"]["dungeness-crab"]
+        closure, = (entry for entry in entries if entry["kind"] == "emergency")
+        self.assertCountEqual(closure["regions"], ["north", "mendocino"])
+        self.assertEqual(closure["status"], "conditional")
+        self.assertTrue({"healthOrder", "inseason"} <= set(closure["sources"]))
+        warning = closure["rules"]["special"]
+        self.assertIn("41° 17.6′ N", warning)
+        self.assertIn("39° 33.3′ N", warning)
+        self.assertIn("conflicting Reading Rock latitude", warning)
+        self.assertNotIn("40° 17.6′ N", warning)
+
     def test_salmon_reaches_have_expiring_sources(self):
         snapshot = json.loads((Path(__file__).resolve().parents[1] / "fishing-rules.json").read_text())
         salmon = snapshot["salmon"]

@@ -996,10 +996,11 @@
         "reviewBy": "2026-12-05",
         "sources": [
           "whale",
-          "healthOrder"
+          "healthOrder",
+          "inseason"
         ],
         "rules": {
-          "special": "Emergency health delay applies from the southern boundary of the Reading Rock MPAs to the southern boundary of Ten Mile State Marine Reserve. Check the current CDFW order for exact boundaries and any changes."
+          "special": "Recreational Dungeness crab take remains closed in the affected state waters from the southern boundary of the Reading Rock MPAs (41° 17.6′ N) to the southern boundary of Ten Mile State Marine Reserve (39° 33.3′ N). The CDFW emergency notice and in-season update agree on these boundaries. The Northern summary lists a conflicting Reading Rock latitude. Confirm the current closure and location with CDFW before fishing."
         },
         "from": "2026-11-28",
         "kind": "emergency",

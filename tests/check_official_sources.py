@@ -73,6 +73,15 @@ def main():
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.previous is not None:
+        if not args.previous.is_file():
+            raise SystemExit("Missing reviewed official-source baseline. Restore it or use the reviewed manual baseline procedure.")
+        previous = json.loads(args.previous.read_text())
+        if not isinstance(previous, dict) or not previous:
+            raise SystemExit("Reviewed official-source baseline is empty or invalid.")
+    else:
+        previous = {}
+
     rules = json.loads((ROOT / "fishing-rules.json").read_text())
     ids = ["inseason", "freshwater", "bay", "north", "mendocino", "sf", "central", "south",
            "groundfish", "federalGroundfish", "halibut", "whale", "sturgeon"]
@@ -92,7 +101,6 @@ def main():
         compare_boundaries()
     except Exception as error:
         errors.append(f"Boundary verification: {error}")
-    previous = json.loads(args.previous.read_text()) if args.previous and args.previous.exists() else {}
     changed = [url for url, digest in signatures.items() if previous and previous.get(url) != digest]
     if signatures and not errors:
         args.output.write_text(json.dumps(signatures, indent=2, sort_keys=True) + "\n")
