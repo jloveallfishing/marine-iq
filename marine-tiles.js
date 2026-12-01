@@ -15,7 +15,11 @@
         if (data.version !== 1 || !['shore','water','facility'].every(key => Array.isArray(data[key]))) {
           throw Error('Invalid public map extract');
         }
-        return data;
+        return {
+          water: data.water.map(rings => indexed(rings.map(decodePath))),
+          shore: data.shore.map(line => indexed([decodePath(line)])),
+          facility: data.facility
+        };
       })
       .catch(error => { detailRequest = undefined; throw error; });
     return detailRequest;
@@ -42,12 +46,28 @@
     return coordinates;
   }
 
+  function indexed(paths) {
+    let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+    for (const path of paths) for (const [lon, lat] of path) {
+      west = Math.min(west, lon); south = Math.min(south, lat);
+      east = Math.max(east, lon); north = Math.max(north, lat);
+    }
+    return {paths, west, south, east, north};
+  }
+
+  const landmarks = [
+    ['Golden Gate',37.819,-122.478], ['San Pablo Bay',38.06,-122.38],
+    ['South San Francisco Bay',37.625,-122.181], ['Suisun Bay',38.08,-122.03],
+    ['Franks Tract',38.047,-121.61], ['Mokelumne confluence',38.09,-121.57]
+  ];
+
   const Basemap = {
     onAdd(map) {
       this.overview.addTo(map);
       this.detail.addTo(map);
       this.control.addTo(map);
       this.status.addTo(map);
+      this.regionalNames.addTo(map);
       map.on('moveend zoomend', this.updateDetails, this);
       this.updateDetails();
     },
@@ -57,12 +77,14 @@
       map.removeLayer(this.overview);
       map.removeLayer(this.detail);
       map.removeLayer(this.zones);
+      map.removeLayer(this.regionalNames);
       this.control.remove();
       this.status.remove();
     },
 
     updateDetails() {
       const map = this._map;
+      this.updateZoneLabel();
       const eligible = map.getZoom() >= 11 && map.getBounds().intersects(this.area);
       if (!eligible) {
         this.detail.remove();
@@ -71,6 +93,7 @@
       }
       if (!map.hasLayer(this.detail)) this.detail.addTo(map);
       if (this.loaded || this.loading) {
+        if (this.loaded) this.renderWindow();
         this.label.textContent = this.summary || 'Planning map · loading local detail';
         return;
       }
@@ -78,12 +101,8 @@
       this.label.textContent = 'Planning map · loading local detail';
       loadDetail().then(data => {
         if (!this._map) return;
-        if (data.water.length) this.water.addData({
-          type:'MultiPolygon', coordinates:data.water.map(rings => rings.map(decodePath))
-        });
-        if (data.shore.length) this.shore.addData({
-          type:'MultiLineString', coordinates:data.shore.map(decodePath)
-        });
+        this.data = data;
+        if (this._map.hasLayer(this.detail)) this.renderWindow();
         this.facilities.addData(data.facility.map(({name, publicLaunch, ...geometry}) => ({
           type: 'Feature', properties: {name, publicLaunch}, geometry
         })));
@@ -97,6 +116,34 @@
         this.loading = false;
         if (this._map?.hasLayer(this.detail)) this.label.textContent = this.summary;
       });
+    },
+
+    updateZoneLabel() {
+      if (!this._map.hasLayer(this.zones)) {
+        this.zoneButton.textContent = 'Forecast zones';
+        return;
+      }
+      const {lat,lng} = this._map.getCenter();
+      const ids = MarinePublicWeather.advisoryZones(lat,lng).filter(id => id.startsWith('PZZ'));
+      this.zoneButton.textContent = ids.length ? 'Zones · ' + ids.join(', ') : 'Forecast zones';
+    },
+
+    renderWindow() {
+      const bounds = this._map.getBounds();
+      const zoom = this._map.getZoom();
+      if (this.windowZoom === zoom && this.window?.contains(bounds)) return;
+      const renderBounds = bounds.pad(0.4);
+      const west = renderBounds.getWest(), east = renderBounds.getEast();
+      const south = renderBounds.getSouth(), north = renderBounds.getNorth();
+      const visible = rows => rows.filter(row =>
+        row.east >= west && row.west <= east && row.north >= south && row.south <= north);
+      const water = visible(this.data.water), shore = visible(this.data.shore);
+      this.water.clearLayers();
+      this.shore.clearLayers();
+      if (water.length) this.water.addData({type:'MultiPolygon', coordinates:water.map(row => row.paths)});
+      if (shore.length) this.shore.addData({type:'MultiLineString', coordinates:shore.flatMap(row => row.paths)});
+      this.window = renderBounds;
+      this.windowZoom = zoom;
     }
   };
 
@@ -132,7 +179,14 @@
           fillColor:feature.properties.publicLaunch ? '#315b8f' : '#1d596d',fillOpacity:1}).bindPopup(label);
       }
     });
-    base.detail = L.layerGroup([base.water, base.shore, base.facilities]);
+    const placeLabel = ([name, lat, lon]) => {
+      const text = document.createElement('span');
+      text.textContent = name;
+      return L.tooltip({permanent:true, direction:'center', className:'marine-public-landmark', interactive:false})
+        .setLatLng([lat, lon]).setContent(text);
+    };
+    base.regionalNames = L.layerGroup([['Point Sur',36.306,-121.902], ['Farallon Islands',37.7,-123.0]].map(placeLabel));
+    base.detail = L.layerGroup([base.water, base.shore, base.facilities, ...landmarks.map(placeLabel)]);
     base.zones = L.geoJSON(MarinePublicWeather.marineZones(), {
       interactive:true,
       attribution:'NOAA NWS forecast-zone boundaries',
@@ -146,6 +200,7 @@
     base.control = L.control({position:'topright'});
     base.control.onAdd = map => {
       const button = L.DomUtil.create('button', 'marine-zone-toggle');
+      base.zoneButton = button;
       button.type = 'button';
       button.textContent = 'Forecast zones';
       button.setAttribute('aria-pressed','false');
@@ -155,6 +210,7 @@
         if (show) base.zones.addTo(map);
         else base.zones.remove();
         button.setAttribute('aria-pressed',String(show));
+        base.updateZoneLabel();
       };
       return button;
     };

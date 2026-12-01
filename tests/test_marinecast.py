@@ -52,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             file = ROOT / legacy_assets[route]
             content = (file.read_bytes().replace(b"3.4.4", b"3.3.2")
-                       .replace(b"marine-iq-v3447", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
+                       .replace(b"marine-iq-v3448", b"marine-iq-v3320").replace(b"v=3440", b"v=3320"))
             content_type = {".js": "text/javascript", ".json": "application/json", ".html": "text/html"}
             self.send_response(200)
             self.send_header("Content-Type", content_type[file.suffix])
@@ -590,7 +590,7 @@ class MarineCastTests(unittest.TestCase):
         }""")
         self.assertTrue(page.evaluate("""async () => {
             for (let i = 0; i < 120; i++) {
-                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3447'});
+                const response = await caches.match('./index.html?v=3440', {cacheName: 'marine-iq-v3448'});
                 if (window.upgradeActivated && response && (await response.text()).includes('Version 3.4.4')) {
                     return true;
                 }
@@ -1989,8 +1989,16 @@ class MarineCastTests(unittest.TestCase):
             page.evaluate("""([lat,lon])=>{choosePlace(['Synthetic private reference',lat,lon]);
                 map.setView([lat,lon],16,{animate:false});}""", [lat, lon])
             expect(page.locator("#map .marine-map-source-status")).to_contain_text("NOAA / USGS detail")
-        self.assertGreater(page.evaluate("basemap.water.getLayers()[0].getLatLngs().length"), 100)
-        self.assertGreater(page.evaluate("basemap.shore.getLayers()[0].getLatLngs().length"), 100)
+        self.assertTrue(page.evaluate("""basemap.water.getLayers().length > 0 &&
+            basemap.water.getLayers()[0].getLatLngs().length < basemap.data.water.length"""))
+        page.evaluate("void map.setView([37.928,-122.4],14,{animate:false})")
+        self.assertTrue(page.evaluate("""basemap.shore.getLayers().length > 0 &&
+            basemap.shore.getLayers()[0].getLatLngs().length < basemap.data.shore.length"""))
+        self.assertTrue(page.evaluate("""() => {
+          const layer = basemap.shore.getLayers()[0];
+          map.panBy([10,0],{animate:false});
+          return layer === basemap.shore.getLayers()[0];
+        }"""))
         self.assertTrue(page.evaluate("basemap.facilities.getLayers().some(layer=>layer.feature.properties.publicLaunch)"))
         self.assertEqual(len(detail_requests), 1)
         self.assertEqual(urlparse(detail_requests[0]).query, "v=1")
@@ -2236,9 +2244,9 @@ class MarineCastTests(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_function("navigator.serviceWorker.controller !== null")
         self.assertTrue(page.evaluate("""async () => {
-            const cache = await caches.open('marine-iq-v3447');
+            const cache = await caches.open('marine-iq-v3448');
             return Boolean(await cache.match('./marine-motion.js?v=309')) &&
-                Boolean(await cache.match('./marine-tiles.js?v=3447')) &&
+                Boolean(await cache.match('./marine-tiles.js?v=3448')) &&
                 Boolean(await cache.match('./marine-rules.js?v=3440')) &&
                 Boolean(await cache.match('./fishing-rules.json?v=3440'));
         }"""))

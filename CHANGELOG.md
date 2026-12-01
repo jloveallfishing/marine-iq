@@ -2,6 +2,8 @@
 
 ## 3.4.4 — Public forecast references
 
+- Limit local detail drawing to the nearby viewport and label selected public fishing landmarks and marine zones.
+
 - Prototype local Bay and Delta detail and optional official marine forecast boundaries.
 
 - Recover close-zoom wind coverage at the Point Sur offshore reference using published NWS cells.
