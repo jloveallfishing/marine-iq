@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MarineCast regional vector review</title>
+<link rel="stylesheet" href="./maplibre-gl.css">
+<style>
+:root{color-scheme:light dark;font:16px system-ui}body{margin:0;background:#102633;color:#eaf5fa}
+header,footer{padding:.55rem .7rem}header{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;min-height:40px;padding:0 .5rem}
+#map{position:relative;height:70dvh;background:#234658}#center{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;text-shadow:0 0 4px #000;font-size:2rem;pointer-events:none}
+#map .public-label{pointer-events:none;background:#0a2736e8;color:#f2f8fc;font-size:.72rem;padding:3px 5px;border-radius:4px;white-space:nowrap}
+body.light{background:#edf6f9;color:#142932}body.light #map .public-label{background:#fff;color:#142932}
+footer{line-height:1.5;font-size:.83rem}a{color:inherit}
+</style>
+<header>
+<strong>MarineCast map review</strong>
+<label>Public view <select id="camera"><option>Delta</option><option>Bay</option><option>Golden Gate</option><option>Farallones</option><option>Offshore</option></select></label>
+<button id="theme" type="button">Light map</button>
+<button id="pick" type="button">Select location</button>
+<button id="save" type="button" hidden>Use center</button>
+</header>
+<main><div id="map"><span id="center" aria-hidden="true" hidden>⊕</span></div></main>
+<footer><div id="status" role="status">Loading regional map</div><div id="selection" role="status"></div>
+Planning map only. <a href="./map-data.html">OSM source and ODbL</a> · NOAA ENC Direct · USGS NHD · Natural Earth · California DBW.</footer>
+<script src="./maplibre-gl.js"></script><script src="./pmtiles.js"></script><script type="module" src="./review.js"></script>
+</html>

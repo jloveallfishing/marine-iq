@@ -1,0 +1,122 @@
+const element=id=>document.getElementById(id);
+const status=message=>element('status').textContent=message;
+const start=performance.now();
+const cameras={
+  Delta:[[-121.62,38.047],13], Bay:[[-122.32,37.84],10.5],
+  'Golden Gate':[[-122.478,37.819],13], Farallones:[[-123.009,37.7],12],
+  Offshore:[[-123.55,37.65],9]
+};
+window.reviewMetrics={};
+const archiveUrl=new URL('./region.pmtiles',location.href);
+const manifestUrl=new URL('./region.json',location.href);
+const cache=await caches.open('marinecast-regional-review-v1');
+const manifestResponse=await cache.match(manifestUrl)??await fetch(manifestUrl);
+if(!manifestResponse.ok)throw Error('Regional manifest unavailable.');
+const manifest=await manifestResponse.clone().json();
+let response=await cache.match(archiveUrl);
+const cached=!!response;
+if(!response)response=await fetch(archiveUrl);
+if(!response.ok)throw Error('Regional archive unavailable.');
+const file=new File([await response.blob()],'region.pmtiles');
+const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
+if(file.size!==manifest.bytes||Array.from(digest).map(byte=>byte.toString(16).padStart(2,'0')).join('')!==manifest.sha256){
+ await cache.delete(archiveUrl);
+ throw Error('Regional archive checksum mismatch.');
+}
+if(!cached){
+ // Browser storage is best effort. A verified archive stays usable for this session.
+ try{
+  await cache.put(archiveUrl,new Response(file,{headers:{'Content-Type':'application/octet-stream'}}));
+  await cache.put(manifestUrl,manifestResponse);
+ }catch{}
+}
+window.reviewMetrics.packMs=performance.now()-start;
+const source=new pmtiles.PMTiles(new pmtiles.FileSource(file));
+const protocol=new pmtiles.Protocol();
+protocol.add(source);
+maplibregl.addProtocol('pmtiles',protocol.tile);
+const palette={
+ dark:{background:'#234658',land:'#415b50',water:'#366f88',shore:'#9ab7aa',bridge:'#eaa987'},
+ light:{background:'#bcdfe8',land:'#e8ecde',water:'#91c8db',shore:'#5f8481',bridge:'#99573c'}
+};
+function style(theme) {
+ const color=palette[theme];
+ return {version:8,sources:{region:{type:'vector',url:'pmtiles://region.pmtiles'}},layers:[
+  {id:'background',type:'background',paint:{'background-color':color.background}},
+  ...[['land','fill',color.land],['islands','fill',color.land],['water','fill',color.water],
+    ['shore','line',color.shore],['bridge','line',color.bridge],['names','circle','rgba(0,0,0,0)']].map(([id,type,value])=>({
+      id,type,source:'region','source-layer':id,paint:{
+        [type+'-color']:value,...(type==='line'?{'line-width':id==='bridge'?2:1}:{})
+      }
+    }))
+ ]};
+}
+let theme='dark',marker=null,picking=false;
+const map=new maplibregl.Map({container:'map',style:style(theme),center:cameras.Delta[0],
+ zoom:cameras.Delta[1],attributionControl:false,pitchWithRotate:false,dragRotate:false,maxZoom:17});
+window.reviewMap=map;
+map.addControl(new maplibregl.NavigationControl({showCompass:false}));
+const labels=new Map();
+function updateLabels() {
+ if(!map.getLayer('names'))return;
+ const width=map.getContainer().clientWidth,height=map.getContainer().clientHeight;
+ const candidates=new Map();
+ for(const feature of map.queryRenderedFeatures({layers:['names']})){
+   if(feature.geometry.type==='Point')candidates.set(feature.properties.name,feature.geometry.coordinates);
+ }
+ const rows=[];
+ for(const [name,coordinates] of candidates){
+   const point=map.project(coordinates),half=name.length*3.6+7;
+   const box=[point.x-half,point.y-15,point.x+half,point.y+15];
+   if(box[0]<0||box[2]>width||box[1]<0||box[3]>height||
+      rows.some(({bounds:[a,b,c,d]})=>box[0]<=c&&box[2]>=a&&box[1]<=d&&box[3]>=b))continue;
+   rows.push({name,coordinates,bounds:box});
+ }
+ const keep=new Set(rows.map(row=>row.name));
+ for(const [name,label] of labels)if(!keep.has(name)){label.remove();labels.delete(name);}
+ for(const {name,coordinates} of rows)if(!labels.has(name)){
+   const label=document.createElement('span');
+   label.className='public-label';label.textContent=name;
+   labels.set(name,new maplibregl.Marker({element:label}).setLngLat(coordinates).addTo(map));
+ }
+}
+map.on('idle',updateLabels);
+map.once('idle',()=>{
+ window.reviewMetrics.readyMs=performance.now()-start;
+ status((cached?'Local copy':'Verified download')+' · '+(file.size/1048576).toFixed(2)+' MiB');
+});
+map.on('error',()=>status('Map rendering or data error.'));
+element('camera').onchange=()=>{
+ const [center,zoom]=cameras[element('camera').value];
+ map.jumpTo({center,zoom});
+};
+element('theme').onclick=()=>{
+ theme=theme==='dark'?'light':'dark';
+ const layers=style(theme).layers;
+ for(const layer of layers)for(const [name,value] of Object.entries(layer.paint))map.setPaintProperty(layer.id,name,value);
+ document.body.classList.toggle('light',theme==='light');
+ element('theme').textContent=theme==='dark'?'Light map':'Dark map';
+};
+function setPicking(value){
+ picking=value;
+ element('center').hidden=!value;
+ element('save').hidden=!value;
+ element('pick').textContent=value?'Cancel selection':'Select location';
+}
+element('pick').onclick=()=>setPicking(!picking);
+function selectPoint(point) {
+ if(!marker)marker=new maplibregl.Marker().setLngLat(point).addTo(map);
+ else marker.setLngLat(point);
+ element('selection').textContent='Local selection · '+point.lat.toFixed(5)+', '+point.lng.toFixed(5);
+}
+try{
+ const saved=JSON.parse(localStorage.getItem('marinecastRegionalReviewPin'));
+ if(saved&&Number.isFinite(saved.lat)&&Number.isFinite(saved.lng))selectPoint(saved);
+}catch{}
+element('save').onclick=()=>{
+ const point=map.getCenter();
+ selectPoint(point);
+ try{localStorage.setItem('marinecastRegionalReviewPin',JSON.stringify({lng:point.lng,lat:point.lat}));}catch{}
+ setPicking(false);
+};
+navigator.serviceWorker?.register('./review-sw.js').catch(()=>{});
