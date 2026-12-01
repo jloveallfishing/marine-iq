@@ -1,10 +1,10 @@
 import { createBrowserSync } from "./encrypted-sync-browser.mjs";
 
 // The isolated test harness supplies an account-bound transport and synthetic workspace.
-export function mountReview({sync,journal,snapshot}) {
-  const byId = id => document.getElementById(id);
+export function mountReview({sync,journal,snapshot,root=document,current=()=>true,restore}) {
+  const byId = id => root.getElementById(id);
   const status = message => { byId("status").textContent = message; };
-  let controller, conflict, base;
+  let controller, conflict, base, recovered;
   async function updateJournal() {
     const {pending,lastSuccessfulAt} = await journal.read();
     byId("last").textContent = lastSuccessfulAt ? "Last successful backup on this device: " +
@@ -20,6 +20,7 @@ export function mountReview({sync,journal,snapshot}) {
     byId("local").textContent = local ? "Pending on this device\n" + JSON.stringify(local,null,2) : "";
     byId("resolve").hidden = !local;
     byId("download").hidden = !local;
+    byId("apply-recovery").hidden = !!local || !restore;
   }
   async function flush() {
     if (!controller) return;
@@ -43,9 +44,11 @@ export function mountReview({sync,journal,snapshot}) {
   function run(action) {
     return async event => {
       event?.preventDefault();
+      if (!current()) return;
       try { await action(); }
       catch {
         const pending = await updateJournal().catch(() => null);
+        if (!current()) return;
         status(pending ? "Sync could not finish. Your pending backup remains on this device." :
           "Encrypted backup is unavailable. Check your recovery key and connection, or export your local records.");
       }
@@ -56,12 +59,18 @@ export function mountReview({sync,journal,snapshot}) {
     byId("key").value = "";
     const remote = await sync.read();
     const key = await sync.unlock(remote,secret);
-    const recovered = await sync.open(remote,key);
+    recovered = await sync.open(remote,key);
+    if (!current()) return;
     base = remote;
     controller = createBrowserSync({sync,journal,key});
     showPreview("Recovery preview",recovered);
     status("Encrypted backup verified. Review these records.");
     if (await updateJournal()) await flush();
+  });
+  byId("apply-recovery").onclick = run(async () => {
+    if (recovered && restore && confirm("Replace this device’s records with the verified cloud copy? Export local records first.")) {
+      await restore(recovered);
+    }
   });
   byId("backup").onclick = run(async () => {
     if (!controller) return status("Unlock your encrypted backup first.");
@@ -72,7 +81,7 @@ export function mountReview({sync,journal,snapshot}) {
     await flush();
   });
   byId("download").onclick = () => {
-    if (!conflict) return;
+    if (!current() || !conflict) return;
     const {pending,remote} = conflict.result;
     const checkpoint = {format:"marinecast-encrypted-conflict",version:1,cloud:remote,
       pending:{revision:pending.revision+1,envelope:pending.sealed}};

@@ -97,6 +97,16 @@ def main():
               const before=writes;
               assert((await again.flush()).state==='synced' && writes===before,'lost response caused duplicate write');
               assert((await reopened.read()).lastSuccessfulAt,'missing successful timestamp');
+              const originalPut = IDBObjectStore.prototype.put;
+              let quota = false;
+              try {
+                IDBObjectStore.prototype.put = () => { throw new DOMException('Quota exceeded','QuotaExceededError'); };
+                await again.queue(makeSnapshot('Keep locally'),remote);
+              } catch (error) { quota = error.name === 'QuotaExceededError'; }
+              finally { IDBObjectStore.prototype.put = originalPut; }
+              assert(quota && !(await reopened.read()).pending && writes===before,'storage failure acknowledged a write');
+              await again.queue(makeSnapshot('Retry after quota'),remote);
+              assert((await again.flush()).state==='synced','queue did not recover after quota failure');
               const invalid=makeSnapshot('Invalid');
               invalid.locations[0].latitude=200;
               let rejected=false;
@@ -119,6 +129,44 @@ def main():
             page.get_by_text("Encrypted backup synchronized.", exact=True).wait_for()
             page.get_by_text("Last successful backup on this device:", exact=False).wait_for()
             assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            page.goto(address + "?encrypted-sync-review=1")
+            page.evaluate("""async () => {
+              const {createEncryptedSync} = await import('./encrypted-sync.mjs');
+              const account = crypto.randomUUID();
+              const snapshot = {format:'marinecast-backup',version:2,entries:[],locations:[]};
+              let remote;
+              const sync = createEncryptedSync({accountId:account,validateSnapshot:()=>{},
+                readLegacy:()=>({snapshot,revision:1}),rpc(name,args) {
+                  remote={revision:2,envelope:args.sealed,recovery:args.recovery_material};
+                  return 2;
+                }});
+              const {prepared,recoverySecret} = await sync.prepareMigration();
+              await sync.commitMigration(prepared,recoverySecret);
+              window.syntheticSecret = recoverySecret;
+              window.calls = [];
+              window.MarineWorkspace = {account,storage:localStorage,offlineUntil:()=>null,current:()=>true,renew:()=>{}};
+              window.supabase = {};
+              window.MarineBeta = {checked:result=>result.data,connect:async ()=>({client:{
+                auth:{getUser:async ()=>({data:{user:{id:account}}}),getSession:async ()=>({data:{session:{user:{id:account}}}})},
+                rpc(name) {
+                  window.calls.push(name);
+                  if (name==='beta_membership') return {data:{active:true}};
+                  if (name==='beta_read_encrypted_backup') return {data:remote};
+                  throw Error('Unexpected RPC '+name);
+                }
+              }})};
+              for (const id of ['sync-status','lock-workspace','sync-toggle','account-sync']) {
+                const node=document.createElement('div'); node.id=id; document.body.append(node);
+              }
+              const script=document.createElement('script'); script.src='../marine-sync.js';
+              await new Promise((resolve,reject)=>{script.onload=resolve;script.onerror=reject;document.head.append(script);});
+              MarineAccountSync.install({snapshot,validateEncrypted:()=>{},replace:()=>{},isPending:()=>false});
+            }""")
+            page.locator("#account-sync #key").fill(page.evaluate("window.syntheticSecret"))
+            page.locator("#account-sync").get_by_role("button", name="Preview recovery").click()
+            page.locator("#account-sync").get_by_text("Encrypted backup verified.", exact=False).wait_for()
+            assert page.evaluate("JSON.stringify(calls) === JSON.stringify(['beta_membership','beta_read_encrypted_backup'])")
+            assert not page.locator("#sync-toggle").is_visible()
             browser.close()
             print(f"PASS: {engine} encrypted sync review, durable journal, conflict, recovery and backup")
     finally:

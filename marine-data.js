@@ -358,6 +358,7 @@ window.MarineData = (() => {
       syncController=window.MarineAccountSync?.install({
         snapshot:()=>exportData(presets,release),
         validateCloud:backup=>parse(backup,presets),
+        validateEncrypted:backup=>validateSyncBackup(backup,presets),
         replace:backup=>{
           if(pending.size||unreadable.size||recoveryPending)throw Error('Resolve pending local storage changes first.');
           const plan=merge(parse(backup,presets),presets,{applyPreferences:true,replaceDraft:true,readKey:()=>null});
