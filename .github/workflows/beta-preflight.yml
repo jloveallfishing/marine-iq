@@ -16,6 +16,10 @@ jobs:
         with:
           node-version: 24
       - run: node --test infrastructure/*.test.mjs
+      - name: Rehearse encrypted sync against isolated PostgreSQL 17
+        run: |
+          docker pull postgres:17
+          node infrastructure/encrypted-sync-postgres.mjs
       - name: Test PostgreSQL policies with simulated Auth and Storage
         run: |
           docker run -d --name marinecast-policy-tests -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
