@@ -7,7 +7,7 @@ const cameras={
   'Golden Gate':[[-122.478,37.819],13], Farallones:[[-123.009,37.7],12],
   Offshore:[[-123.55,37.65],9]
 };
-window.reviewMetrics={};
+window.reviewMetrics={errors:[]};
 const archiveUrl=new URL('./region.pmtiles',location.href);
 const manifestUrl=new URL('./region.json',location.href);
 const cache=await caches.open('marinecast-regional-review-v1');
@@ -31,10 +31,13 @@ if(!cached){
   await cache.put(manifestUrl,manifestResponse);
  }catch{}
 }
-if(manifest.schema==='protomaps'){
+if(['protomaps','geofabrik'].includes(manifest.schema)){
  const data=element('dataset-credit');
  data.hidden=false;
- element('dataset-download').href=archiveUrl.href;
+ element('dataset-download').href=manifest.schema==='geofabrik'?'./regional-osm-derived.json':archiveUrl.href;
+ if(manifest.schema==='geofabrik'){
+  element('dataset-provider').textContent='Geofabrik';element('dataset-provider').href='https://download.geofabrik.de/north-america/us/california/norcal.html';
+ }
 }
 window.reviewMetrics.packMs=performance.now()-start;
 const source=new pmtiles.PMTiles(new pmtiles.FileSource(file));
@@ -47,6 +50,16 @@ const palette={
 };
 function style(theme) {
  const color=palette[theme];
+ const osm=manifest.schema==='geofabrik';
+ const regionalLayers=[
+  ...(osm?[
+   ['osm_land','fill',color.land],['osm_water','fill',color.water],['osm_waterways','line',color.water],['osm_coast','line',color.shore],
+   ['osm_local_roads','line',theme==='light'?'#b3a891':'#9d937e'],
+   ['osm_roads','line',theme==='light'?'#947f64':'#d0bc97']
+  ]:[['land','fill',color.land],['islands','fill',color.land],['water','fill',color.water],['shore','line',color.shore]]),
+  ['bridge','line',color.bridge],['names','circle','rgba(0,0,0,0)'],
+  ...(osm?[['osm_names','circle','rgba(0,0,0,0)']]:[])
+ ];
  if(manifest.schema==='protomaps'){
   const raw=[
    ['land','fill','earth',color.land],['water','fill','water',color.water],
@@ -62,8 +75,7 @@ function style(theme) {
  }
  return {version:8,sources:{region:{type:'vector',url:'pmtiles://region.pmtiles'}},layers:[
   {id:'background',type:'background',paint:{'background-color':color.background}},
-  ...[['land','fill',color.land],['islands','fill',color.land],['water','fill',color.water],
-    ['shore','line',color.shore],['bridge','line',color.bridge],['names','circle','rgba(0,0,0,0)']].map(([id,type,value])=>({
+  ...regionalLayers.map(([id,type,value])=>({
       id,type,source:'region','source-layer':id,paint:{
         [type+'-color']:value,...(type==='line'?{'line-width':id==='bridge'?2:1}:{})
       }
@@ -71,8 +83,10 @@ function style(theme) {
  ]};
 }
 let theme='dark',marker=null,picking=false;
+const [west,south,east,north]=manifest.bounds;
+const isInRegion=({lng,lat})=>lng>=west&&lng<=east&&lat>=south&&lat<=north;
 const map=new maplibregl.Map({container:'map',style:style(theme),center:cameras.Delta[0],
- zoom:cameras.Delta[1],attributionControl:false,pitchWithRotate:false,dragRotate:false,maxZoom:17});
+ zoom:cameras.Delta[1],maxBounds:[[west,south],[east,north]],attributionControl:false,pitchWithRotate:false,dragRotate:false,maxZoom:17,pixelRatio:Math.min(window.devicePixelRatio||1,2)});
 window.reviewMap=map;
 map.addControl(new maplibregl.NavigationControl({showCompass:false}));
 const labels=new Map();
@@ -80,13 +94,19 @@ function updateLabels() {
  if(!map.getLayer('names'))return;
  const width=map.getContainer().clientWidth,height=map.getContainer().clientHeight;
  const candidates=new Map();
- for(const feature of map.queryRenderedFeatures({layers:['names']})){
+ const names=['names','osm_names'].filter(id=>map.getLayer(id));
+ const priority={city:1,town:2,waterway:2,island:2,marina:3,slipway:3,village:4};
+ for(const feature of map.queryRenderedFeatures({layers:names})){
    const name=feature.properties['name:en']??feature.properties.name;
-   if(feature.geometry.type==='Point'&&typeof name==='string'&&name)candidates.set(name,feature.geometry.coordinates);
+   if(feature.geometry.type!=='Point'||typeof name!=='string'||!name)continue;
+   const rank=feature.layer.id==='names'?0:priority[feature.properties.category]??5;
+   if(rank<3||map.getZoom()>=12){
+    if(!candidates.has(name)||candidates.get(name).rank>rank)candidates.set(name,{coordinates:feature.geometry.coordinates,rank});
+   }
  }
  const rows=[];
- for(const [name,coordinates] of candidates){
-   const point=map.project(coordinates),half=name.length*3.6+7;
+ for(const [name,{coordinates}] of [...candidates].sort((a,b)=>a[1].rank-b[1].rank||a[0].localeCompare(b[0]))){
+  const point=map.project(coordinates),half=name.length*3.6+7;
    const box=[point.x-half,point.y-15,point.x+half,point.y+15];
    if(box[0]<0||box[2]>width||box[1]<0||box[3]>height||
       rows.some(({bounds:[a,b,c,d]})=>box[0]<=c&&box[2]>=a&&box[1]<=d&&box[3]>=b))continue;
@@ -106,7 +126,10 @@ map.once('idle',()=>{
  window.reviewMetrics.readyMs=performance.now()-start;
  status((cached?'Local copy':'Verified download')+' · '+(file.size/1048576).toFixed(2)+' MiB');
 });
-map.on('error',()=>status('Map rendering or data error.'));
+map.on('error',event=>{
+ window.reviewMetrics.errors.push(event.error?.message??'Unknown map error');
+ status('Map rendering or data error.');
+});
 element('camera').onchange=()=>{
  const [center,zoom]=cameras[element('camera').value];
  map.jumpTo({center,zoom});
@@ -147,6 +170,7 @@ element('gps').onclick=()=>{
  if(!navigator.geolocation){element('selection').textContent='GPS unavailable.';return;}
  navigator.geolocation.getCurrentPosition(({coords})=>{
   const point={lng:coords.longitude,lat:coords.latitude};
+  if(!isInRegion(point)){element('selection').textContent='GPS location is outside this downloaded region.';return;}
   savePoint(point);
   map.jumpTo({center:[point.lng,point.lat]});
   setPicking(false);

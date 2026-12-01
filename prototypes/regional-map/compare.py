@@ -47,6 +47,15 @@ def main():
             page.goto(origin)
             page.wait_for_function("window.reviewMetrics?.readyMs",timeout=20000)
             cold = page.evaluate("reviewMetrics")
+            manifest = json.loads((Path(os.environ["MARINECAST_REGIONAL_ROOT"])/"region.json").read_text())
+            if manifest.get("schema") == "geofabrik":
+                assert page.locator("#dataset-credit").is_visible()
+                assert page.locator("#dataset-download").get_attribute("href") == "./regional-osm-derived.json"
+                for layer in ("osm_waterways","osm_water","osm_land","osm_local_roads","osm_names"):
+                    page.wait_for_function(
+                        "layer => reviewMap.querySourceFeatures('region',{sourceLayer:layer}).length > 0",
+                        arg=layer,
+                    )
             page.wait_for_function("navigator.serviceWorker.controller!==null")
             page.reload()
             page.wait_for_function("window.reviewMetrics?.readyMs",timeout=20000)
@@ -90,6 +99,7 @@ def main():
             assert not remote, remote
             basemap_remote_count=len(remote)
             assert not errors, errors
+            assert not page.evaluate("reviewMetrics.errors"), page.evaluate("reviewMetrics.errors")
             context.set_offline(False)
             context.grant_permissions(["geolocation"])
             context.set_geolocation({"latitude": 38.112345, "longitude": -121.650123})
@@ -122,6 +132,7 @@ def main():
             page.locator("#weather-status").get_by_text("Cached readings shown.",exact=False).wait_for()
             assert all("38.112345" not in url and "-121.650123" not in url for url in wind_requests)
             assert not errors, errors
+            assert not page.evaluate("reviewMetrics.errors"), page.evaluate("reviewMetrics.errors")
             context.close()
 
             # The original's live tile requests, if permitted by the environment, are
@@ -133,6 +144,9 @@ def main():
             old = baseline.new_page()
             result_by_camera = {}
             for name,(lat,lon,zoom) in CAMERAS.items():
+                if os.environ.get("MARINECAST_COMPARE_USE_RECORDED_ORIGINAL")=="1":
+                    result_by_camera[name]={"status":"previously captured live 3.4.3 tiles; not timed in this run"}
+                    continue
                 if name=="Delta":
                     old.route("https://**/*",lambda r:r.continue_() if urlparse(r.request.url).hostname=="tile.openstreetmap.org" else r.abort())
                     old.goto(old_origin+"#locations")

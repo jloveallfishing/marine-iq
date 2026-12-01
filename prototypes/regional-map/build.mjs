@@ -53,26 +53,51 @@ const layers={
     ...detail.facility.map(({coordinates,name,publicLaunch})=>feature('Point',coordinates,{name,publicLaunch:!!publicLaunch}))]
 };
 
-const maxZoom=14;
+const osm = process.argv[3] ? JSON.parse(readFileSync(process.argv[3],'utf8')) : null;
+if(osm){
+ const expected=['osm_water','osm_waterways','osm_coast','osm_roads','osm_local_roads','osm_names','osm_land'];
+ if(osm.license!=='ODbL-1.0'||!/^norcal-\d{6}\.osm\.pbf$/.test(osm.source)||!/^[a-f0-9]{64}$/.test(osm.sha256)||
+    !expected.every(layer=>Array.isArray(osm.layers?.[layer])&&osm.layers[layer].length))throw Error('Invalid extract.');
+ // Use one continuous land mask in the detailed build. The overview source
+ // and small NOAA rectangles are only for the supplemental fallback build.
+ delete layers.land;
+ delete layers.islands;
+ delete layers.water;
+ delete layers.shore;
+ Object.assign(layers,osm.layers);
+}
+const maxZoom=osm?15:14;
 const bounds=[-124.85,36.15,-121.15,38.60];
-const indexes=Object.fromEntries(Object.entries(layers).map(([name,features])=>[
-  name,geojsonvt({type:'FeatureCollection',features},{maxZoom,tolerance:1,indexMaxZoom:5,buffer:64})
-]));
 const x=(lon,z)=>Math.floor((lon+180)/360*2**z);
 const y=(lat,z)=>Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z);
-const tiles=[];
-for(let z=0;z<=maxZoom;z++){
+const fragments=new Map();
+const featureCounts=Object.fromEntries(Object.entries(layers).map(([key,features])=>[key,features.length]));
+for(const key of Object.keys(layers)){
+ const index=geojsonvt({type:'FeatureCollection',features:layers[key]},
+   {maxZoom,tolerance:1,indexMaxZoom:5,buffer:64});
+ const minZoom={osm_local_roads:12,osm_roads:8,osm_waterways:9,osm_names:8}[key]??0;
+ for(let z=minZoom;z<=maxZoom;z++){
   for(let tx=x(bounds[0],z);tx<=x(bounds[2],z);tx++){
-    for(let ty=y(bounds[3],z);ty<=y(bounds[1],z);ty++){
-      const values={};
-      for(const [key,index] of Object.entries(indexes)){
-        const tile=index.getTile(z,tx,ty);
-        if(tile?.features.length)values[key]=tile;
-      }
-      if(Object.keys(values).length)tiles.push({id:zxyToTileId(z,tx,ty),bytes:gzipSync(vtpbf.fromGeojsonVt(values))});
+   for(let ty=y(bounds[3],z);ty<=y(bounds[1],z);ty++){
+    const tile=index.getTile(z,tx,ty);
+    if(tile?.features.length){
+     const id=zxyToTileId(z,tx,ty);
+     const part=vtpbf.fromGeojsonVt({[key]:tile});
+     if(fragments.has(id))fragments.get(id).push(part);
+     else fragments.set(id,[part]);
     }
+    if(z===maxZoom)delete index.tiles[((1<<z)*ty+tx)*32+z];
+   }
   }
+ }
+ // MVT stores layers as a repeated protobuf field. Concatenating layer
+ // messages preserves their full detail while freeing each spatial index.
+ delete layers[key];
+ if(osm)delete osm.layers[key];
+ console.log('Tiled',key,featureCounts[key]);
 }
+const tiles=Array.from(fragments,([id,parts])=>({id,bytes:gzipSync(Buffer.concat(parts))}));
+fragments.clear();
 tiles.sort((a,b)=>a.id-b.id);
 
 function directory(records) {
@@ -111,7 +136,7 @@ if(rootDir.length>16000){
 if(rootDir.length>16000)throw Error('Root directory exceeds PMTiles v3 limit.');
 const leafBytes=Buffer.concat(leaves);
 const meta=gzipSync(JSON.stringify({name:'MarineCast Bay, Delta and offshore development pack',
-  vector_layers:Object.keys(layers).map(id=>({id,fields:id==='names'?{name:'String'}:{}}))}));
+  vector_layers:Object.keys(featureCounts).map(id=>({id,fields:id==='names'?{name:'String'}:{}}))}));
 const header=Buffer.alloc(127);
 header.write('PMTiles'); header[7]=3;
 const metadataOffset=127+rootDir.length, leafOffset=metadataOffset+meta.length;
@@ -125,8 +150,8 @@ header[118]=9;header.writeInt32LE(-122.25e7,119);header.writeInt32LE(37.9e7,123)
 const archive=Buffer.concat([header,rootDir,meta,leafBytes,...tiles.map(t=>t.bytes)]);
 const sha256=createHash('sha256').update(archive).digest('hex');
 writeFileSync(resolve(destination,'region.pmtiles'),archive);
-writeFileSync(resolve(destination,'region.json'),JSON.stringify({sha256,bytes:archive.length,tiles:tiles.length,bounds,features:
-  Object.fromEntries(Object.entries(layers).map(([key,value])=>[key,value.length]))},null,2)+'\n');
+writeFileSync(resolve(destination,'region.json'),JSON.stringify({sha256,bytes:archive.length,tiles:tiles.length,bounds,...(osm?{schema:'geofabrik',osmPbf:osm.source,osmPbfSha256:osm.sha256,license:osm.license,maxZoom}:{}),features:
+  featureCounts},null,2)+'\n');
 for(const name of ['index.html','review.js','review-sw.js','overlays.js','LICENSE-PMTiles.txt'])cpSync(resolve(here,name),resolve(destination,name));
 for(const [source,name] of [
   ['maplibre-gl/dist/maplibre-gl.js','maplibre-gl.js'],
@@ -136,4 +161,18 @@ for(const [source,name] of [
 ])cpSync(resolve(here,'node_modules',source),resolve(destination,name));
 for(const name of ['marine-public-weather.js','marine-map-osm-bridge.json','map-data.html','ODbL-1.0.txt','marine-map-osm-bridge.json.sha256'])
   cpSync(resolve(root,name),resolve(destination,name));
+if(osm)cpSync(process.argv[3],resolve(destination,'regional-osm-derived.json'));
+const notices=resolve(destination,'notices');
+mkdirSync(notices);
+const lock=JSON.parse(readFileSync(resolve(here,'package-lock.json'),'utf8'));
+const inventory=[];
+for(const [key,value] of Object.entries(lock.packages)){
+ if(!key)continue;
+ const directory=resolve(here,key);
+ const files=readdirSync(directory).filter(name=>/^(license|copying|notice)(\.|$)/i.test(name));
+ const id=key.replaceAll('/','_');
+ for(const name of files)cpSync(resolve(directory,name),resolve(notices,id+'-'+name));
+ inventory.push({package:key,version:value.version,license:value.license??null,files:files.map(name=>id+'-'+name)});
+}
+writeFileSync(resolve(notices,'inventory.json'),JSON.stringify(inventory,null,2)+'\n');
 console.log(archive.length,sha256,tiles.length);

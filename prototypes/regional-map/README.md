@@ -47,3 +47,31 @@ The standalone shell now supports explicit GPS, local crosshair selection, selec
 The full-detail comparison gate remains open until a licensed OSM cutout is staged, verified against continuous Delta waterways and geographic labels, and captured at the same cameras as original 3.4.3. Keep the physical iPhone test queued behind that gate. The prior 3.4.3 live raster captures are the visual baseline; the latest environment could not reproduce those raster requests.
 
 The integrated iPhone-sized Chromium test passed simulated GPS, crosshair persistence, marine-zone linking, fixture wind/gust conversion, geographic request privacy and cached weather labeling. It issued 24 requests against published NWS grid paths for two explicit weather selections and zero third-party requests during the basemap-only test. A live probe of MTR/78,106 confirmed official wind and gust unit metadata. The final integration test recorded 1,187 ms cold and 1,084 ms warm map readiness and a 100 ms scripted-pan p95 under desktop SwiftShader. These results do not establish physical iPhone speed. The OSM importer rejected the existing fallback archive as an incompatible schema; a real Protomaps cutout is still required to exercise the success path.
+
+## Geofabrik PBF build (private workspace)
+
+The owner supplied the dated official Northern California extract after Geofabrik MD5 verification. Cloud file was independently measured at 657,581,593 bytes, SHA-256 `a09144b27003d5b3583e643a019f7c2639ea7f9d621c12d4edd47012910e5b96` and MD5 `bc14d98d1b04fcc9d79a69c2d641c125`. Keep that PBF outside Git and public app assets. Public OSM inputs, generated data, and private product source each have distinct custody and licensing requirements.
+
+From this directory, using a private scratch directory, a fresh Python environment and Node:
+
+```sh
+python -m pip install osmium==4.1.1 shapely==2.1.2 numpy==2.2.6
+npm ci --ignore-scripts
+python extract-osm.py /path/to/norcal-261130.osm.pbf /private/scratch/region-osm.json
+python assemble-coast.py /private/scratch/region-osm.json /private/scratch/region-topology.json
+npm run build -- /private/scratch/map-bundle /private/scratch/region-topology.json
+```
+
+OSM ways use complete referenced geometry where present. Missing nodes cause the relevant way to be skipped, rather than falsely joining banks. Coastline closure is based on OSM's land-on-left convention; known public land/water anchors fail closed. Water areas use assembled OSM multipolygon rings. The detailed prototype covers the fixed public region and emits z15 vector tiles without a size cap. The browser uses at most 2× device pixel ratio to reduce GPU work; that does not omit geographic data. The archive hash and source checksum are written to the build manifest. The exact ODbL derived geometry is kept as a separate file with the bundle and linked from visible attribution. The fallback and Protomaps import paths are independent.
+
+Final distribution still requires review of ODbL source availability, MapLibre and PMTiles bundled dependency notices, and a hardware comparison. The render is a planning aid and does not establish safe navigation or legal access.
+
+### Geofabrik build results
+
+The complete regional run generated 448 coastal faces and emitted 446 land polygons. All five independent land/water anchors passed. It retains 13,043 water areas, 74,480 waterway segments, 785,035 road segments and 3,068 OSM label points. The memory-aware packer indexes layers sequentially and concatenates their repeated MVT protobuf fields before compression, preserving detail and avoiding simultaneous large indexes.
+
+The z15 archive is 132,984,697 bytes (126.82 MiB) across 43,292 tiles with SHA-256 `7f5c8ae7526a1fb1539b1b8ef02d8e7ac0bbb7e35be6c5077d15ee24ee622ed6`. The separate exact derived database is about 299 MiB uncompressed. Neither is stored in Git. The public app packaging allowlist excludes this prototype. Use approved object storage such as R2 for fixed full-region delivery and the durable ODbL extract if approved. The file size exceeds the Pages single-asset limit. Shared static storage consumption at this size is well below the previously researched R2 10 GB-month Standard allowance, subject to actual billing and existing usage.
+
+An iPhone-sized Chromium run with software WebGL rendered and verified the water, waterway, land, road and named features. Five visual captures used the same public camera positions as recorded live 3.4.3 imagery. The candidate shows continuous sampled Delta channels and stronger regional topology than the previous fallback. The original retains established styling and finer contextual labels in several views. The prototype is not a navigational product or a production replacement.
+
+The full pack had one local HTTP archive request. Basemap pan, zoom, saved crosshair and offline relaunch made zero third-party HTTP requests. Wind and gust tests used 24 fixture responses across two explicit selection actions with published NWS grid URLs only. Local GPS, zone linking, light mode, archive and derivative attribution, no renderer errors and cached-weather labeling passed. Cold/warm map-ready timings were 1,688/1,033 ms, with 33/67 ms median/p95 scripted frame intervals in desktop software WebGL. Browser origin storage was about 131.66 MiB. No physical iPhone performance result is claimed. Compare production map, overlay integration, mobile storage and battery before any release. Reconcile the remaining bundled dependency notice evidence, including the npm murmurhash-js package's missing standalone notice, before device approval.
