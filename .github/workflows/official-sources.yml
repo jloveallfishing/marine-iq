@@ -36,7 +36,20 @@ jobs:
             if gh run download "$id" -n official-source-fingerprints -D previous; then break; fi
           done
       - name: Check source publications and boundary geometry
-        run: python tests/check_official_sources.py --previous previous/sources.json --output sources.json
+        env:
+          ACCEPT_BASELINE: ${{ inputs.accept_baseline || false }}
+        run: |
+          if [ "$ACCEPT_BASELINE" = "true" ]; then
+            python tests/check_official_sources.py --output sources.json
+          else
+            python tests/check_official_sources.py --previous previous/sources.json --output sources.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure() && hashFiles('sources.json') != ''
+        with:
+          name: official-source-review-candidate
+          path: sources.json
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: success() && hashFiles('sources.json') != ''
         with:

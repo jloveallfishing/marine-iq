@@ -1,0 +1,226 @@
+[
+  [
+    "Bay · Golden Gate",
+    37.819,
+    -122.478,
+    "MTR/83,108",
+    "PZZ530"
+  ],
+  [
+    "Bay · Richardson Bay",
+    37.873,
+    -122.489,
+    "MTR/83,110",
+    "PZZ530"
+  ],
+  [
+    "Bay · Berkeley Marina",
+    37.865,
+    -122.322,
+    "MTR/89,108",
+    "PZZ530"
+  ],
+  [
+    "Bay · Alameda waterfront",
+    37.771,
+    -122.313,
+    "MTR/88,104",
+    "PZZ531"
+  ],
+  [
+    "Bay · Dumbarton Bridge",
+    37.506,
+    -122.115,
+    "MTR/93,91",
+    "PZZ531"
+  ],
+  [
+    "Bay · Coyote Point",
+    37.591,
+    -122.318,
+    "MTR/87,96",
+    "CAZ508"
+  ],
+  [
+    "Bay · Point Pinole",
+    38.001,
+    -122.361,
+    "MTR/89,115",
+    "CAZ510"
+  ],
+  [
+    "Bay · Carquinez Strait",
+    38.054,
+    -122.217,
+    "MTR/94,116",
+    "CAZ510"
+  ],
+  [
+    "Delta · Benicia Strait",
+    38.034,
+    -122.155,
+    "MTR/96,115",
+    "PZZ530"
+  ],
+  [
+    "Delta · Suisun Bay",
+    38.071,
+    -122.044,
+    "STO/17,50",
+    "CAZ156"
+  ],
+  [
+    "Delta · Antioch waterfront",
+    38.019,
+    -121.813,
+    "MTR/108,112",
+    "PZZ530"
+  ],
+  [
+    "Delta · Franks Tract",
+    38.047,
+    -121.61,
+    "MTR/115,111",
+    "CAZ510"
+  ],
+  [
+    "Delta · Mokelumne confluence",
+    38.09,
+    -121.57,
+    "STO/34,47",
+    "CAZ158"
+  ],
+  [
+    "Delta · Isleton waterfront",
+    38.162,
+    -121.614,
+    "STO/33,51",
+    "CAZ157"
+  ],
+  [
+    "Delta · Sherman Island west",
+    38.06,
+    -121.805,
+    "MTR/109,113",
+    "PZZ530"
+  ],
+  [
+    "Delta · Bethel Island",
+    38.031,
+    -121.634,
+    "MTR/114,111",
+    "CAZ510"
+  ],
+  [
+    "Nearshore · Tomales Bay entrance",
+    38.235,
+    -123.009,
+    "MTR/68,130",
+    "PZZ540"
+  ],
+  [
+    "Nearshore · Stinson Beach ocean",
+    37.876,
+    -122.672,
+    "MTR/77,111",
+    "PZZ545"
+  ],
+  [
+    "Nearshore · Ocean Beach",
+    37.744,
+    -122.528,
+    "MTR/81,105",
+    "PZZ545"
+  ],
+  [
+    "Nearshore · Montara waters",
+    37.542,
+    -122.538,
+    "MTR/78,96",
+    "PZZ545"
+  ],
+  [
+    "Nearshore · Pillar Point waters",
+    37.493,
+    -122.512,
+    "MTR/79,93",
+    "PZZ545"
+  ],
+  [
+    "Nearshore · San Gregorio waters",
+    37.319,
+    -122.437,
+    "MTR/80,85",
+    "PZZ545"
+  ],
+  [
+    "Nearshore · Ano Nuevo waters",
+    37.102,
+    -122.354,
+    "MTR/81,75",
+    "PZZ560"
+  ],
+  [
+    "Nearshore · Santa Cruz wharf",
+    36.957,
+    -122.016,
+    "MTR/91,66",
+    "PZZ535"
+  ],
+  [
+    "Offshore · West of Golden Gate",
+    37.8,
+    -122.83,
+    "MTR/71,109",
+    "PZZ545"
+  ],
+  [
+    "Offshore · Farallon Islands",
+    37.7,
+    -123,
+    "MTR/64,106",
+    "PZZ571"
+  ],
+  [
+    "Offshore · West of the Farallones",
+    37.7,
+    -123.42,
+    "MTR/49,109",
+    "PZZ571"
+  ],
+  [
+    "Offshore · West of Point Reyes",
+    38.03,
+    -123.31,
+    "MTR/56,123",
+    "PZZ570"
+  ],
+  [
+    "Offshore · West of Bodega Bay",
+    38.3,
+    -123.57,
+    "MTR/50,137",
+    "PZZ570"
+  ],
+  [
+    "Offshore · West of Half Moon Bay",
+    37.46,
+    -122.87,
+    "MTR/66,95",
+    "PZZ571"
+  ],
+  [
+    "Offshore · Monterey Canyon offshore",
+    36.78,
+    -122.55,
+    "MTR/71,62",
+    "PZZ575"
+  ],
+  [
+    "Offshore · Outer Pacific reference",
+    37,
+    -124.5,
+    null,
+    "PZZ830"
+  ]
+]
