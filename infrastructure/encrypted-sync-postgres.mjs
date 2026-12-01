@@ -126,10 +126,25 @@ try {
   large.entries[0].note += "x";
   await assert.rejects(device.save(large,key,await device.read()),/size/);
   assert.equal((await device.read()).revision,5);
+  // Restore the synthetic database into a separate, empty database on the networkless server.
+  // The server already has the fixture roles; this does not restore or validate cluster globals.
+  const archive = execFileSync("docker",["exec",name,"pg_dump","-U","postgres","-Fc","postgres"],
+    {maxBuffer:30_000_000});
+  docker("exec",name,"createdb","-U","postgres","marinecast_restore");
+  execFileSync("docker",["exec","-i",name,"pg_restore","-U","postgres","--exit-on-error",
+    "--single-transaction","--dbname=marinecast_restore"],{input:archive});
+  const restored = query => execFileSync("docker",[...psqlArgs,"-d","marinecast_restore"],
+    {input:query,encoding:"utf8",maxBuffer:20_000_000}).trim();
+  const restoredBackup = JSON.parse(restored(as(customer,"select public.beta_read_encrypted_backup();")));
+  assert.equal(restoredBackup.revision,5);
+  const original = await device.read();
+  assert.deepEqual(restoredBackup,original);
+  assert.equal(restored(as(other,"select public.beta_read_encrypted_backup() is null;")),"t");
+  assert.equal(restored(as(customer,"select count(*) from public.fishing_backups;")),"0");
   sql(`update marinecast_private.accounts set suspended=true where user_id='${customer}';`);
   await assert.rejects(device.read(),/Active account required/);
   expectError(as(customer,writeA),/Active account required/);
-  console.log("PASS: six migrations, stale migration, transaction rollback, lost-response readback, older client protection, concurrent edits, account isolation, suspension, replacement-device recovery, and an exact 10 MB encrypted round trip and oversized-write rejection.");
+  console.log("PASS: six migrations, stale migration, transaction rollback, lost-response readback, older client protection, concurrent edits, account isolation, suspension, replacement-device recovery, and an exact 10 MB encrypted round trip and oversized-write rejection. Synthetic archive restored and verified in a separate database.");
 } finally {
   if (started) docker("rm","-f",name);
 }
