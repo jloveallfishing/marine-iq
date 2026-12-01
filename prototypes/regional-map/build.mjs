@@ -127,13 +127,13 @@ const sha256=createHash('sha256').update(archive).digest('hex');
 writeFileSync(resolve(destination,'region.pmtiles'),archive);
 writeFileSync(resolve(destination,'region.json'),JSON.stringify({sha256,bytes:archive.length,tiles:tiles.length,bounds,features:
   Object.fromEntries(Object.entries(layers).map(([key,value])=>[key,value.length]))},null,2)+'\n');
-for(const name of ['index.html','review.js','review-sw.js','LICENSE-PMTiles.txt'])cpSync(resolve(here,name),resolve(destination,name));
+for(const name of ['index.html','review.js','review-sw.js','overlays.js','LICENSE-PMTiles.txt'])cpSync(resolve(here,name),resolve(destination,name));
 for(const [source,name] of [
   ['maplibre-gl/dist/maplibre-gl.js','maplibre-gl.js'],
   ['maplibre-gl/dist/maplibre-gl.css','maplibre-gl.css'],
   ['maplibre-gl/LICENSE.txt','LICENSE-MapLibre.txt'],
   ['pmtiles/dist/pmtiles.js','pmtiles.js']
 ])cpSync(resolve(here,'node_modules',source),resolve(destination,name));
-for(const name of ['marine-map-osm-bridge.json','map-data.html','ODbL-1.0.txt','marine-map-osm-bridge.json.sha256'])
+for(const name of ['marine-public-weather.js','marine-map-osm-bridge.json','map-data.html','ODbL-1.0.txt','marine-map-osm-bridge.json.sha256'])
   cpSync(resolve(root,name),resolve(destination,name));
 console.log(archive.length,sha256,tiles.length);

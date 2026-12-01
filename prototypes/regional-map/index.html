@@ -17,10 +17,14 @@ footer{line-height:1.5;font-size:.83rem}a{color:inherit}
 <label>Public view <select id="camera"><option>Delta</option><option>Bay</option><option>Golden Gate</option><option>Farallones</option><option>Offshore</option></select></label>
 <button id="theme" type="button">Light map</button>
 <button id="pick" type="button">Select location</button>
+<button id="gps" type="button">Use GPS</button>
 <button id="save" type="button" hidden>Use center</button>
+<label>Overlay <select id="weather"><option value="">Off</option><option value="wind">Wind</option><option value="gust">Gust</option></select></label>
+<label>Forecast zone <select id="zone"><option value="">Off</option></select></label>
+<a id="zone-link" referrerpolicy="no-referrer" target="_blank" rel="noopener noreferrer" hidden>Official zone forecast</a>
 </header>
 <main><div id="map"><span id="center" aria-hidden="true" hidden>⊕</span></div></main>
-<footer><div id="status" role="status">Loading regional map</div><div id="selection" role="status"></div>
-Planning map only. <a href="./map-data.html">OSM source and ODbL</a> · NOAA ENC Direct · USGS NHD · Natural Earth · California DBW.</footer>
-<script src="./maplibre-gl.js"></script><script src="./pmtiles.js"></script><script type="module" src="./review.js"></script>
+<footer><div id="status" role="status">Loading regional map</div><div id="weather-status" role="status"></div><div id="selection" role="status"></div>
+Planning map only. <span id="dataset-credit" hidden>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://docs.protomaps.com/basemaps/downloads">Protomaps</a> · <a id="dataset-download" download>Download exact archive (ODbL)</a>.</span> <a href="./map-data.html">OSM source and ODbL</a> · NOAA ENC Direct · USGS NHD · Natural Earth · California DBW.</footer>
+<script src="./maplibre-gl.js"></script><script src="./pmtiles.js"></script><script src="./marine-public-weather.js"></script><script type="module" src="./review.js"></script>
 </html>

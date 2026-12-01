@@ -1,4 +1,5 @@
 """Same-camera regional archive and original 3.4.3 review."""
+from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -87,6 +88,39 @@ def main():
             page.wait_for_function("window.reviewMetrics?.readyMs",timeout=20000)
             assert page.locator("#selection").inner_text().startswith("Local selection")
             assert not remote, remote
+            basemap_remote_count=len(remote)
+            assert not errors, errors
+            context.set_offline(False)
+            context.grant_permissions(["geolocation"])
+            context.set_geolocation({"latitude": 38.112345, "longitude": -121.650123})
+            page.locator("#gps").click()
+            page.wait_for_function("""JSON.parse(localStorage.marinecastRegionalReviewPin).lat === 38.112345""")
+            assert page.evaluate("reviewMap.getCenter().lng") == -121.650123
+            page.locator("#zone").select_option("PZZ545")
+            assert page.locator("#zone-link").get_attribute("href").endswith("/PZZ545/forecast")
+            page.locator("#zone").select_option("")
+            issued = "2026-07-15T14:45:00Z"
+            page.clock.set_fixed_time(datetime.fromisoformat("2026-07-15T15:00:00+00:00"))
+            wind_requests = []
+            def grid_fixture(route):
+                url=route.request.url
+                wind_requests.append(url)
+                path=urlparse(url).path.split("/")
+                assert len(path)==4 and path[1]=="gridpoints" and all(part.isdigit() for part in path[3].split(","))
+                route.fulfill(json={"properties":{"updateTime":issued,
+                    "windSpeed":{"uom":"wmoUnit:km_h-1","values":[{"validTime":issued+"/PT2H","value":20}]},
+                    "windGust":{"uom":"wmoUnit:km_h-1","values":[{"validTime":issued+"/PT2H","value":40}]}}})
+            page.route("https://api.weather.gov/gridpoints/**",grid_fixture)
+            page.locator("#weather").select_option("wind")
+            page.wait_for_function("""async () => (await reviewMap.getSource('regional-wind').getData()).features.some(f=>f.properties.mph===12)""")
+            request_total=len(wind_requests)
+            page.evaluate("void reviewMap.jumpTo({center:[-122.4,37.91],zoom:13})")
+            assert len(wind_requests)==request_total
+            page.locator("#weather").select_option("gust")
+            page.wait_for_function("""async () => (await reviewMap.getSource('regional-wind').getData()).features.some(f=>f.properties.mph===25)""")
+            context.set_offline(True)
+            page.locator("#weather-status").get_by_text("Cached readings shown.",exact=False).wait_for()
+            assert all("38.112345" not in url and "-121.650123" not in url for url in wind_requests)
             assert not errors, errors
             context.close()
 
@@ -119,8 +153,8 @@ def main():
             browser.close()
             results={"regionalCold":cold,"regionalWarm":warm,
                 "regionalFrameMedianMs":frames[len(frames)//2],"regionalFrameP95Ms":frames[37],
-                "regionalStorageEstimate":storage,"regionalThirdPartyRequests":len(remote),
-                "regionalArchiveRequests":len(pack_requests),"original":result_by_camera}
+                "regionalStorageEstimate":storage,"regionalThirdPartyRequests":basemap_remote_count,
+                "regionalArchiveRequests":len(pack_requests),"syntheticPublicForecastRequests":len(wind_requests),"original":result_by_camera}
             (output/"results.json").write_text(json.dumps(results,indent=2)+"\n")
             print(json.dumps(results,indent=2))
     finally:

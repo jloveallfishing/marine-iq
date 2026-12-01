@@ -1,3 +1,4 @@
+import {installOverlays} from "./overlays.js";
 const element=id=>document.getElementById(id);
 const status=message=>element('status').textContent=message;
 const start=performance.now();
@@ -30,6 +31,11 @@ if(!cached){
   await cache.put(manifestUrl,manifestResponse);
  }catch{}
 }
+if(manifest.schema==='protomaps'){
+ const data=element('dataset-credit');
+ data.hidden=false;
+ element('dataset-download').href=archiveUrl.href;
+}
 window.reviewMetrics.packMs=performance.now()-start;
 const source=new pmtiles.PMTiles(new pmtiles.FileSource(file));
 const protocol=new pmtiles.Protocol();
@@ -41,6 +47,19 @@ const palette={
 };
 function style(theme) {
  const color=palette[theme];
+ if(manifest.schema==='protomaps'){
+  const raw=[
+   ['land','fill','earth',color.land],['water','fill','water',color.water],
+   ['roads','line','roads',theme==='light'?'#9f9581':'#c0b5a0'],
+   ['names','circle','places','rgba(0,0,0,0)']
+  ];
+  return {version:8,sources:{region:{type:'vector',url:'pmtiles://region.pmtiles'}},layers:[
+   {id:'background',type:'background',paint:{'background-color':color.background}},
+   ...raw.map(([id,type,sourceLayer,value])=>({id,type,source:'region','source-layer':sourceLayer,paint:{
+    [type+'-color']:value,...(type==='line'?{'line-width':['interpolate',['linear'],['zoom'],9,.6,14,1.8]}:{})
+   }}))
+  ]};
+ }
  return {version:8,sources:{region:{type:'vector',url:'pmtiles://region.pmtiles'}},layers:[
   {id:'background',type:'background',paint:{'background-color':color.background}},
   ...[['land','fill',color.land],['islands','fill',color.land],['water','fill',color.water],
@@ -62,7 +81,8 @@ function updateLabels() {
  const width=map.getContainer().clientWidth,height=map.getContainer().clientHeight;
  const candidates=new Map();
  for(const feature of map.queryRenderedFeatures({layers:['names']})){
-   if(feature.geometry.type==='Point')candidates.set(feature.properties.name,feature.geometry.coordinates);
+   const name=feature.properties['name:en']??feature.properties.name;
+   if(feature.geometry.type==='Point'&&typeof name==='string'&&name)candidates.set(name,feature.geometry.coordinates);
  }
  const rows=[];
  for(const [name,coordinates] of candidates){
@@ -81,6 +101,7 @@ function updateLabels() {
  }
 }
 map.on('idle',updateLabels);
+map.once('load',()=>installOverlays(map,{element,cameras,picking:()=>picking}));
 map.once('idle',()=>{
  window.reviewMetrics.readyMs=performance.now()-start;
  status((cached?'Local copy':'Verified download')+' · '+(file.size/1048576).toFixed(2)+' MiB');
@@ -113,10 +134,23 @@ try{
  const saved=JSON.parse(localStorage.getItem('marinecastRegionalReviewPin'));
  if(saved&&Number.isFinite(saved.lat)&&Number.isFinite(saved.lng))selectPoint(saved);
 }catch{}
-element('save').onclick=()=>{
- const point=map.getCenter();
+function savePoint(point) {
  selectPoint(point);
- try{localStorage.setItem('marinecastRegionalReviewPin',JSON.stringify({lng:point.lng,lat:point.lat}));}catch{}
+ try{localStorage.setItem('marinecastRegionalReviewPin',JSON.stringify({lng:point.lng,lat:point.lat}));}
+ catch{element('selection').append(' · kept in this session.');}
+}
+element('save').onclick=()=>{
+ savePoint(map.getCenter());
  setPicking(false);
+};
+element('gps').onclick=()=>{
+ if(!navigator.geolocation){element('selection').textContent='GPS unavailable.';return;}
+ navigator.geolocation.getCurrentPosition(({coords})=>{
+  const point={lng:coords.longitude,lat:coords.latitude};
+  savePoint(point);
+  map.jumpTo({center:[point.lng,point.lat]});
+  setPicking(false);
+ },()=>{element('selection').textContent='GPS unavailable or permission denied.';},
+ {enableHighAccuracy:false,timeout:10000,maximumAge:30000});
 };
 navigator.serviceWorker?.register('./review-sw.js').catch(()=>{});
