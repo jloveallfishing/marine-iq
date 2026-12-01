@@ -178,6 +178,19 @@ window.MarinePublicWeather = (() => {
   const offshoreProductList = origin+'/products/types/OFF/locations/PZ6';
   const offshoreSource = 'https://ocean.weather.gov/mobile/mobile_product.php?id=NFDOFFPZ6';
   const offshoreZone = (lat,lon) => containingZones(lat,lon).find(id=>['PZZ825','PZZ830'].includes(id));
+  const marineIds=zones.filter(zone=>/^PZZ\d{3}$/.test(zone.id)).map(zone=>zone.id);
+  const marineZone = (lat,lon) => offshoreZone(lat,lon) ?? containingZones(lat,lon).find(id=>marineIds.includes(id));
+  const marineForecastUrl = id => marineIds.includes(id)?origin+'/zones/marine/'+id+'/forecast':null;
+  const marineUnits = text => text.replace(/(\d+)(?:[ \n]+to[ \n]+(\d+))?[ \n]+(?:kt|kts|knots)\b/gi,
+    (_,low,high)=>Math.round(+low*1.150779448)+(high?' to '+Math.round(+high*1.150779448):'')+' mph');
+  function marineForecast(product,zone,now=Date.now()) {
+    const data=product?.properties, issued=Date.parse(data?.updated);
+    if(!marineIds.includes(zone)||![origin+'/zones/marine/'+zone,origin+'/zones/forecast/'+zone].includes(data?.zone)||
+      !Number.isFinite(issued)||issued>now||now-issued>12*3600000||!Array.isArray(data.periods))return null;
+    const periods=data.periods.filter(row=>typeof row?.name==='string'&&typeof row.detailedForecast==='string')
+      .slice(0,16).map(row=>row.name+' — '+marineUnits(row.detailedForecast));
+    return periods.length?{issued,expires:issued+12*3600000,text:periods.join('\n\n')}:null;
+  }
   function bulletin(product,zone,now=Date.now()) {
     const issued = Date.parse(product?.issuanceTime);
     if (product?.productCode !== 'OFF' || product.issuingOffice !== 'KWBC' ||
@@ -190,15 +203,14 @@ window.MarinePublicWeather = (() => {
       let expires = Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),+header[2],+header[3],+header[4]);
       if (expires <= issued) expires = Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,+header[2],+header[3],+header[4]);
       if (expires <= now || expires-issued > 24*3600000) return null;
-      const text = section.slice(header[0].length).trim()
-        .replace(/(\d+)(?:[ \n]+to[ \n]+(\d+))?[ \n]+kt\b/gi,
-          (_,low,high)=>Math.round(+low*1.150779448)+(high?' to '+Math.round(+high*1.150779448):'')+' mph');
+      const text = marineUnits(section.slice(header[0].length).trim());
       return text ? {issued,expires,text} : null;
     }
     return null;
   }
   return Object.freeze({
-    offshoreZone, offshoreProductList, offshoreSource, bulletin,
+    offshoreZone, offshoreProductList, offshoreSource, bulletin, marineZone, marineForecastUrl, marineForecast,
+    marineZoneIds:()=>[...marineIds],
     resolve, advisoryZones, viewportCells,
     marineZones: () => zones.filter(zone => /^PZZ\d{3}$/.test(zone.id)).map(zone => ({
       type: 'Feature', properties: {id: zone.id},

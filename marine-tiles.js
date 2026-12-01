@@ -259,7 +259,7 @@
     });
     base.osmBridge = L.geoJSON(null, {
       pane:'marineContext', renderer:contextRenderer, interactive:false,
-      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="./map-data.html">Data and ODbL license</a>',
       style:{fill:false,weight:3.5,opacity:1}
     });
     const renderer = L.canvas({pane:'tilePane',padding:0.1});
